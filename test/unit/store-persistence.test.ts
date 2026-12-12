@@ -4,14 +4,17 @@ import { serializeSession, parseSession, type RouletteSession } from '../../app/
 const sample: RouletteSession = {
   version: 1,
   presetId: 'european',
+  stakeId: 'mid',
   variant: 'single',
   evenMoney: 'none',
   playerName: 'Ada',
+  buyInCents: 100_000,
   bankrollCents: 100_000,
   selectedChipCents: 500,
   bets: [],
+  pendingPocket: null,
   spinHistory: [],
-  sessionStats: { spins: 0, wageredCents: 0, netCents: 0, wins: 0, losses: 0 },
+  sessionStats: { spins: 0, wageredCents: 0, netCents: 0, wins: 0, losses: 0, bestNetCents: 0, worstNetCents: 0 },
   bankrollHistory: [],
   wheelCondition: {},
   sessionLog: [],
@@ -37,6 +40,10 @@ describe('session persistence (versioned)', () => {
     const restored = parseSession(JSON.stringify(withoutBH))
     expect(restored).not.toBeNull()
     expect(restored!.bankrollHistory).toEqual([])
+  })
+  it('rejects an unknown variant or even-money rule (they would crash the wheel)', () => {
+    expect(parseSession(JSON.stringify({ ...sample, variant: 'triple' }))).toBeNull()
+    expect(parseSession(JSON.stringify({ ...sample, evenMoney: 'en_prison' }))).toBeNull()
   })
   it('rejects a negative or non-finite bankroll', () => {
     expect(parseSession(JSON.stringify({ ...sample, bankrollCents: -100 }))).toBeNull()

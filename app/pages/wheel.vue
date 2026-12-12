@@ -26,9 +26,9 @@
       </div>
       <div class="flex-1 min-w-0 flex items-center justify-end gap-2">
         <span
-          v-if="wheelBiased"
+          v-if="store.wheelBiased"
           class="biased-badge shrink-0"
-          title="The Lab applied a biased wheel at this table — outcomes favor a sector and the published edge no longer applies. Restore a true wheel in the Lab."
+          title="The Lab applied a biased wheel at this table — worn frets make some pockets come up more than others, so the published edge no longer applies. Restore a true wheel in the Lab."
         >
           <UIcon
             name="i-lucide-triangle-alert"
@@ -63,7 +63,6 @@
           <RouletteWheel
             ref="wheelRef"
             :variant="store.variant"
-            :reduced-motion="reducedMotion"
             :size="wheelSize"
             :speed="store.spinSpeed"
           />
@@ -102,6 +101,7 @@
           </div>
           <ChipTray
             :selected="store.selectedChipCents"
+            :chips="store.tableChips"
             :max-cents="store.bankrollCents"
             @select="store.setSelectedChip"
             @dragstart="(p) => dragStart(p.cents, p.ev)"
@@ -119,7 +119,7 @@
               <span class="text-[10px] uppercase tracking-wide text-neutral-400">Your stack</span>
               <BankrollStack
                 :bankroll-cents="store.bankrollCents"
-                :starting-cents="startingCents"
+                :starting-cents="store.buyInCents"
               />
             </div>
           </div>
@@ -148,8 +148,18 @@
     >
       <template #body>
         <p class="text-sm text-neutral-300">
-          Your bankroll is empty — down
-          <span class="font-mono text-rose-400">{{ formatCents(Math.abs(store.sessionStats.netCents)) }}</span>
+          <template v-if="store.bankrollCents === 0">
+            Your bankroll is empty
+          </template>
+          <template v-else>
+            You have <span class="font-mono">{{ formatCents(store.bankrollCents) }}</span> left — less than this table's
+            {{ formatCents(store.stake.minBetCents) }} minimum
+          </template>
+          — {{ store.sessionStats.netCents < 0 ? 'down' : 'up' }}
+          <span
+            class="font-mono"
+            :class="store.sessionStats.netCents < 0 ? 'text-rose-400' : 'text-emerald-400'"
+          >{{ formatCents(Math.abs(store.sessionStats.netCents)) }}</span>
           over {{ store.sessionStats.spins }} spins. What would you like to do?
         </p>
       </template>
@@ -172,7 +182,7 @@
           color="primary"
           @click="onBuyMoreChips"
         >
-          Buy more chips (+{{ formatCents(startingCents) }})
+          Buy more chips (+{{ formatCents(store.buyInCents) }})
         </UButton>
       </template>
     </UModal>
@@ -180,15 +190,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRouletteStore } from '~/stores/roulette'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useRouletteStore, type BetDescriptor } from '~/stores/roulette'
 import { useFitScale } from '~/composables/useFitScale'
 import { formatCents } from '~/utils/format'
-import { downloadText } from '~/utils/download'
-import { sessionToCsv } from '~/utils/sessionCsv'
+import { downloadSessionCsv } from '~/utils/sessionCsv'
 import { betLabel } from '~/utils/betLabel'
-import type { Pocket } from '~/engine/wheel'
-import type { BetType } from '~/engine/bets'
+import type { SpinTrajectory } from '~/engine/physics'
 import RouletteWheel from '~/components/wheel/RouletteWheel.vue'
 import ResultBadge from '~/components/wheel/ResultBadge.vue'
 import RouletteMat from '~/components/wheel/RouletteMat.vue'
@@ -200,17 +208,10 @@ import BankrollStack from '~/components/wheel/BankrollStack.vue'
 import EvAdvisor from '~/components/wheel/EvAdvisor.vue'
 
 const store = useRouletteStore()
-const { dragging: dragActive, chipCents: dragChipCents, x: dragX, y: dragY, start: dragStart } = useChipDrag((descriptor, cents) => {
-  lastNet.value = null
-  if (store.placeBet(descriptor, cents)) {
-    store.showFlash('Placed ' + formatCents(cents) + ' on ' + betLabel({ type: descriptor.type, numbers: descriptor.numbers, stakeCents: cents }), 'info')
-  }
-})
-const wheelRef = ref<{ spinTo: (p: Pocket) => Promise<void> } | null>(null)
-const reducedMotion = ref(false)
+const { dragging: dragActive, chipCents: dragChipCents, x: dragX, y: dragY, start: dragStart } = useChipDrag(placeChip)
+const wheelRef = ref<{ play: (spin: SpinTrajectory) => Promise<void> } | null>(null)
 const historyPockets = computed(() => store.spinHistory.map(s => s.pocket))
 const lastNet = ref<number | null>(null)
-const startingCents = computed(() => store.bankrollHistory[0] ?? store.bankrollCents)
 
 // Responsive play surface ─────────────────────────────────────────────────────
 // Track the viewport width so the (canvas) wheel can shrink on narrow screens.
@@ -230,10 +231,6 @@ const { scale: matScale, naturalWidth: matNaturalWidth, naturalHeight: matNatura
 const matScaledWidth = computed(() => Math.round(matNaturalWidth.value * matScale.value))
 const matScaledHeight = computed(() => Math.round(matNaturalHeight.value * matScale.value))
 
-// The Lab can rig the table wheel ("Apply this wheel at the table") — an app
-// built on honesty must say so where the betting happens.
-const wheelBiased = computed(() => (store.wheelCondition.biasStrength ?? 0) > 0)
-
 const resultTone = computed<'none' | 'win' | 'loss' | 'neutral'>(() => {
   if (lastNet.value === null || store.phase === 'spinning') return 'none'
   if (lastNet.value > 0) return 'win'
@@ -247,12 +244,17 @@ const resultText = computed(() => {
   return 'No win'
 })
 
+// Out of action — nothing on the layout and less than the smallest chip left
+// (not only an exact $0: half-back rules can strand a few cents).
 const showBroke = ref(false)
+watch(() => store.isBroke, (broke) => {
+  if (broke) showBroke.value = true
+}, { immediate: true })
 
 function onBuyMoreChips() {
-  store.rebuy(startingCents.value)
+  store.rebuy()
   showBroke.value = false
-  store.showFlash('Bought in for ' + formatCents(startingCents.value), 'info')
+  store.showFlash('Bought in for ' + formatCents(store.buyInCents), 'info')
 }
 function onNewSession() {
   store.clearSession()
@@ -260,7 +262,7 @@ function onNewSession() {
   navigateTo('/')
 }
 function onSaveSession() {
-  downloadText('roulette-session.csv', sessionToCsv(store.sessionLog))
+  downloadSessionCsv(store.sessionLog)
   showBroke.value = false
   navigateTo('/history')
 }
@@ -268,31 +270,26 @@ function onSaveSession() {
 onMounted(() => {
   window.addEventListener('resize', onViewportResize)
   onViewportResize()
-  if (store.phase === 'setup' && !store.loadFromLocalStorage()) {
-    navigateTo('/')
-    return
-  }
-  // Belt-and-braces: a 'spinning' phase can't survive navigation (the wheel
-  // settles on unmount), but if it ever did, don't leave the table locked.
-  if (store.phase === 'spinning') store.readyForNextSpin()
-  reducedMotion.value = typeof window !== 'undefined'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (store.bankrollCents === 0 && store.totalStakedCents === 0) showBroke.value = true
+  if (store.phase === 'setup') navigateTo('/')
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onViewportResize)
 })
 
-function onPlace(descriptor: { type: BetType, numbers: Pocket[] }) {
-  if (store.selectedChipCents === 0) {
-    store.showFlash('Out of chips for this round.')
+function placeChip(descriptor: BetDescriptor, cents: number) {
+  const refusal = store.checkBet(descriptor, cents)
+  if (refusal !== null) {
+    store.showFlash(refusal)
     return
   }
   lastNet.value = null
-  if (store.placeBet(descriptor, store.selectedChipCents)) {
-    store.showFlash('Placed ' + formatCents(store.selectedChipCents) + ' on ' + betLabel({ type: descriptor.type, numbers: descriptor.numbers, stakeCents: store.selectedChipCents }), 'info')
-  }
+  store.placeBet(descriptor, cents)
+  store.showFlash('Placed ' + formatCents(cents) + ' on ' + betLabel({ ...descriptor, stakeCents: cents }), 'info')
+}
+
+function onPlace(descriptor: BetDescriptor) {
+  placeChip(descriptor, store.selectedChipCents)
 }
 
 function onRepeat() {
@@ -300,7 +297,7 @@ function onRepeat() {
     lastNet.value = null
     store.showFlash('Repeated your last bet', 'info')
   } else {
-    store.showFlash('Not enough in your bankroll to repeat that bet.')
+    store.showFlash('Can\'t repeat that bet — check your bankroll and the table maximum.')
   }
 }
 
@@ -317,18 +314,18 @@ function onToggleSpeed() {
 }
 
 async function spin() {
-  if (store.phase === 'spinning') return
+  if (store.phase !== 'betting') return
   if (store.totalStakedCents === 0) {
     store.showFlash('Place a bet before spinning.')
     return
   }
   if (!wheelRef.value) return
+  // The round is decided and saved here; the wheel only replays it.
   const result = store.computeSpin()
-  await wheelRef.value.spinTo(result.pocket)
+  if (result.spin) await wheelRef.value.play(result.spin)
   store.commitSpin(result)
-  lastNet.value = result.netCents
-  store.readyForNextSpin()
   const net = result.netCents
+  lastNet.value = net
   if (net > 0) {
     store.showFlash('Won ' + formatCents(net), 'win', 3500)
   } else if (net < 0) {
@@ -336,7 +333,6 @@ async function spin() {
   } else {
     store.showFlash('No win this spin', 'neutral', 3500)
   }
-  if (store.bankrollCents === 0) showBroke.value = true
 }
 </script>
 

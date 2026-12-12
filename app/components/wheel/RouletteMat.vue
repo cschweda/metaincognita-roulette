@@ -5,60 +5,45 @@
       <!-- Zero column -->
       <div class="zero-col">
         <button
+          v-for="z in zeros"
+          :key="z"
           type="button"
           class="cell cell-green"
-          :class="{ 'cell-single-zero': variant === 'single', 'covered': isCovered(0), 'preview': isPreview(0) }"
-          data-zone="straight:0"
-          aria-label="Straight up 0"
-          @click="place('straight', [0])"
+          :class="[variant === 'single' ? 'cell-single-zero' : 'cell-double-zero', { covered: isCovered(z), preview: isPreview(z) }]"
+          :data-zone="betKey('straight', [z])"
+          :aria-label="`Straight up ${z}`"
+          @click="place('straight', [z])"
         >
-          0
+          {{ z }}
           <span
-            v-if="stakeOn('straight', [0]) > 0"
+            v-if="stakeOn('straight', [z]) > 0"
             class="chip-badge"
-          >{{ formatCents(stakeOn('straight', [0])) }}</span>
-        </button>
-        <button
-          v-if="variant === 'double'"
-          type="button"
-          class="cell cell-green cell-double-zero"
-          :class="{ covered: isCovered('00'), preview: isPreview('00') }"
-          data-zone="straight:00"
-          aria-label="Straight up 00"
-          @click="place('straight', ['00'])"
-        >
-          00
-          <span
-            v-if="stakeOn('straight', ['00']) > 0"
-            class="chip-badge"
-          >{{ formatCents(stakeOn('straight', ['00'])) }}</span>
+          >{{ formatCents(stakeOn('straight', [z])) }}</span>
         </button>
       </div>
 
       <!-- Number grid: 12 columns × 3 rows, top row = 3,6,9,...,36 -->
       <div class="num-grid">
         <div
-          v-for="col in 12"
-          :key="col"
+          v-for="(column, c) in grid"
+          :key="c"
           class="num-col"
         >
           <button
-            v-for="row in [3, 2, 1]"
-            :key="row"
+            v-for="n in column"
+            :key="n"
             type="button"
             class="cell"
-            :class="[numClass(col * 3 - (3 - row)), { covered: isCovered(col * 3 - (3 - row)), preview: isPreview(col * 3 - (3 - row)) }]"
-            :data-zone="`straight:${col * 3 - (3 - row)}`"
-            :aria-label="`Straight up ${col * 3 - (3 - row)}`"
-            @click="place('straight', [col * 3 - (3 - row)])"
+            :class="[numClass(n), { covered: isCovered(n), preview: isPreview(n) }]"
+            :data-zone="betKey('straight', [n])"
+            :aria-label="`Straight up ${n}`"
+            @click="place('straight', [n])"
           >
-            {{ col * 3 - (3 - row) }}
+            {{ n }}
             <span
-              v-if="stakeOn('straight', [col * 3 - (3 - row)]) > 0"
+              v-if="stakeOn('straight', [n]) > 0"
               class="chip-badge"
-            >
-              {{ formatCents(stakeOn('straight', [col * 3 - (3 - row)])) }}
-            </span>
+            >{{ formatCents(stakeOn('straight', [n])) }}</span>
           </button>
         </div>
 
@@ -67,8 +52,8 @@
              so the straight-up cells underneath stay clickable at their centres. -->
         <div class="line-overlay">
           <button
-            v-for="(hs, i) in hotspots"
-            :key="`${hs.type}-${hs.numbers.join('_')}-${i}`"
+            v-for="hs in hotspots"
+            :key="betKey(hs.type, hs.numbers)"
             type="button"
             class="line-hotspot"
             :class="`line-${hs.type}`"
@@ -78,7 +63,7 @@
               width: hs.w + 'px',
               height: hs.h + 'px'
             }"
-            :data-zone="`${hs.type}:${hs.numbers.join(',')}`"
+            :data-zone="betKey(hs.type, hs.numbers)"
             :aria-label="hotspotLabel(hs)"
             @click="place(hs.type, hs.numbers)"
             @mouseenter="previewOn(hs)"
@@ -92,184 +77,48 @@
         </div>
       </div>
 
-      <!-- 2:1 Column bets (right column, top→bottom = COL_TOP, COL_MID, COL_BOT) -->
+      <!-- 2:1 column bets, top → bottom -->
       <div class="col-bets">
         <button
+          v-for="zone in COLUMN_ZONES"
+          :key="zone.aria"
           type="button"
           class="cell cell-col"
-          :data-zone="`column:${COL_TOP.join(',')}`"
-          aria-label="Top column"
-          @click="place('column', COL_TOP)"
+          :data-zone="betKey(zone.type, zone.numbers)"
+          :aria-label="zone.aria"
+          @click="place(zone.type, zone.numbers)"
         >
-          2:1
+          {{ zone.label }}
           <span
-            v-if="stakeOn('column', COL_TOP) > 0"
+            v-if="stakeOn(zone.type, zone.numbers) > 0"
             class="chip-badge"
-          >
-            {{ formatCents(stakeOn('column', COL_TOP)) }}
-          </span>
-        </button>
-        <button
-          type="button"
-          class="cell cell-col"
-          :data-zone="`column:${COL_MID.join(',')}`"
-          aria-label="Middle column"
-          @click="place('column', COL_MID)"
-        >
-          2:1
-          <span
-            v-if="stakeOn('column', COL_MID) > 0"
-            class="chip-badge"
-          >
-            {{ formatCents(stakeOn('column', COL_MID)) }}
-          </span>
-        </button>
-        <button
-          type="button"
-          class="cell cell-col"
-          :data-zone="`column:${COL_BOT.join(',')}`"
-          aria-label="Bottom column"
-          @click="place('column', COL_BOT)"
-        >
-          2:1
-          <span
-            v-if="stakeOn('column', COL_BOT) > 0"
-            class="chip-badge"
-          >
-            {{ formatCents(stakeOn('column', COL_BOT)) }}
-          </span>
+          >{{ formatCents(stakeOn(zone.type, zone.numbers)) }}</span>
         </button>
       </div>
     </div>
 
-    <!-- Dozens row -->
-    <div class="out-row dozens-row">
+    <!-- Outside rows: dozens, then the even-money bets -->
+    <div
+      v-for="row in OUTSIDE_ROWS"
+      :key="row.name"
+      class="out-row"
+      :class="row.name"
+    >
       <button
+        v-for="zone in row.zones"
+        :key="zone.aria"
         type="button"
         class="cell cell-out"
-        :data-zone="`dozen:${DOZ_1.join(',')}`"
-        aria-label="First dozen"
-        @click="place('dozen', DOZ_1)"
+        :class="zone.cls"
+        :data-zone="betKey(zone.type, zone.numbers)"
+        :aria-label="zone.aria"
+        @click="place(zone.type, zone.numbers)"
       >
-        1st 12
+        {{ zone.label }}
         <span
-          v-if="stakeOn('dozen', DOZ_1) > 0"
+          v-if="stakeOn(zone.type, zone.numbers) > 0"
           class="chip-badge"
-        >
-          {{ formatCents(stakeOn('dozen', DOZ_1)) }}
-        </span>
-      </button>
-      <button
-        type="button"
-        class="cell cell-out"
-        :data-zone="`dozen:${DOZ_2.join(',')}`"
-        aria-label="Second dozen"
-        @click="place('dozen', DOZ_2)"
-      >
-        2nd 12
-        <span
-          v-if="stakeOn('dozen', DOZ_2) > 0"
-          class="chip-badge"
-        >
-          {{ formatCents(stakeOn('dozen', DOZ_2)) }}
-        </span>
-      </button>
-      <button
-        type="button"
-        class="cell cell-out"
-        :data-zone="`dozen:${DOZ_3.join(',')}`"
-        aria-label="Third dozen"
-        @click="place('dozen', DOZ_3)"
-      >
-        3rd 12
-        <span
-          v-if="stakeOn('dozen', DOZ_3) > 0"
-          class="chip-badge"
-        >
-          {{ formatCents(stakeOn('dozen', DOZ_3)) }}
-        </span>
-      </button>
-    </div>
-
-    <!-- Even-money row -->
-    <div class="out-row even-row">
-      <button
-        type="button"
-        class="cell cell-out"
-        data-zone="low:"
-        aria-label="1 to 18"
-        @click="place('low', [])"
-      >
-        1 to 18
-        <span
-          v-if="stakeOn('low', []) > 0"
-          class="chip-badge"
-        >{{ formatCents(stakeOn('low', [])) }}</span>
-      </button>
-      <button
-        type="button"
-        class="cell cell-out"
-        data-zone="even:"
-        aria-label="Even"
-        @click="place('even', [])"
-      >
-        EVEN
-        <span
-          v-if="stakeOn('even', []) > 0"
-          class="chip-badge"
-        >{{ formatCents(stakeOn('even', [])) }}</span>
-      </button>
-      <button
-        type="button"
-        class="cell cell-out cell-red-out"
-        data-zone="red:"
-        aria-label="Red"
-        @click="place('red', [])"
-      >
-        RED
-        <span
-          v-if="stakeOn('red', []) > 0"
-          class="chip-badge"
-        >{{ formatCents(stakeOn('red', [])) }}</span>
-      </button>
-      <button
-        type="button"
-        class="cell cell-out cell-black-out"
-        data-zone="black:"
-        aria-label="Black"
-        @click="place('black', [])"
-      >
-        BLACK
-        <span
-          v-if="stakeOn('black', []) > 0"
-          class="chip-badge"
-        >{{ formatCents(stakeOn('black', [])) }}</span>
-      </button>
-      <button
-        type="button"
-        class="cell cell-out"
-        data-zone="odd:"
-        aria-label="Odd"
-        @click="place('odd', [])"
-      >
-        ODD
-        <span
-          v-if="stakeOn('odd', []) > 0"
-          class="chip-badge"
-        >{{ formatCents(stakeOn('odd', [])) }}</span>
-      </button>
-      <button
-        type="button"
-        class="cell cell-out"
-        data-zone="high:"
-        aria-label="19 to 36"
-        @click="place('high', [])"
-      >
-        19 to 36
-        <span
-          v-if="stakeOn('high', []) > 0"
-          class="chip-badge"
-        >{{ formatCents(stakeOn('high', [])) }}</span>
+        >{{ formatCents(stakeOn(zone.type, zone.numbers)) }}</span>
       </button>
     </div>
   </div>
@@ -277,53 +126,68 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { colorOf, type Pocket } from '~/engine/wheel'
-import { COLUMNS, DOZENS, coverage, type BetType } from '~/engine/bets'
+import { colorOf, type Pocket, type Variant } from '~/engine/wheel'
+import { COLUMNS, DOZENS, betKey, coverage, type Bet, type BetType } from '~/engine/bets'
 import { formatCents } from '~/utils/format'
 import { betLabel } from '~/utils/betLabel'
-import { lineBetHotspots, type Hotspot } from '~/utils/matLineBets'
+import { lineBetHotspots, numAt, type Hotspot } from '~/utils/matLineBets'
 
 const props = defineProps<{
-  variant: 'single' | 'double'
-  bets: { type: BetType, numbers: Pocket[], stakeCents: number }[]
+  variant: Variant
+  bets: Bet[]
 }>()
 
 const emit = defineEmits<{
   place: [descriptor: { type: BetType, numbers: Pocket[] }]
 }>()
 
-// Typed column / dozen slices — avoids noUncheckedIndexedAccess errors in template
-const COL_TOP: Pocket[] = COLUMNS[2] as Pocket[]
-const COL_MID: Pocket[] = COLUMNS[1] as Pocket[]
-const COL_BOT: Pocket[] = COLUMNS[0] as Pocket[]
-const DOZ_1: Pocket[] = DOZENS[0] as Pocket[]
-const DOZ_2: Pocket[] = DOZENS[1] as Pocket[]
-const DOZ_3: Pocket[] = DOZENS[2] as Pocket[]
+interface Zone { type: BetType, numbers: Pocket[], label: string, aria: string, cls?: string }
 
-function sameNumbers(a: Pocket[], b: Pocket[]): boolean {
-  if (a.length !== b.length) return false
-  const sa = [...a].map(String).sort()
-  const sb = [...b].map(String).sort()
-  return sa.every((v, i) => v === sb[i])
-}
+// The layout's outside bets, as data. Columns run top → bottom on the felt.
+const COLUMN_ZONES: Zone[] = [
+  { type: 'column', numbers: COLUMNS[2]!, label: '2:1', aria: 'Top column' },
+  { type: 'column', numbers: COLUMNS[1]!, label: '2:1', aria: 'Middle column' },
+  { type: 'column', numbers: COLUMNS[0]!, label: '2:1', aria: 'Bottom column' }
+]
+const OUTSIDE_ROWS: { name: string, zones: Zone[] }[] = [
+  {
+    name: 'dozens-row',
+    zones: [
+      { type: 'dozen', numbers: DOZENS[0]!, label: '1st 12', aria: 'First dozen' },
+      { type: 'dozen', numbers: DOZENS[1]!, label: '2nd 12', aria: 'Second dozen' },
+      { type: 'dozen', numbers: DOZENS[2]!, label: '3rd 12', aria: 'Third dozen' }
+    ]
+  },
+  {
+    name: 'even-row',
+    zones: [
+      { type: 'low', numbers: [], label: '1 to 18', aria: '1 to 18' },
+      { type: 'even', numbers: [], label: 'EVEN', aria: 'Even' },
+      { type: 'red', numbers: [], label: 'RED', aria: 'Red', cls: 'cell-red-out' },
+      { type: 'black', numbers: [], label: 'BLACK', aria: 'Black', cls: 'cell-black-out' },
+      { type: 'odd', numbers: [], label: 'ODD', aria: 'Odd' },
+      { type: 'high', numbers: [], label: '19 to 36', aria: '19 to 36' }
+    ]
+  }
+]
 
+// 12 columns of three numbers, top row first (3, 2, 1 / 6, 5, 4 / …).
+const grid: number[][] = Array.from({ length: 12 }, (_, c) => [0, 1, 2].map(i => numAt(c, i)))
+
+const zeros = computed<Pocket[]>(() => (props.variant === 'double' ? [0, '00'] : [0]))
+
+// Stake per layout position, keyed once per render instead of searched per cell.
+const stakes = computed(() => new Map(props.bets.map(b => [betKey(b.type, b.numbers), b.stakeCents])))
 function stakeOn(type: BetType, numbers: Pocket[]): number {
-  const f = props.bets.find(x => x.type === type && sameNumbers(x.numbers, numbers))
-  return f ? f.stakeCents : 0
+  return stakes.value.get(betKey(type, numbers)) ?? 0
 }
 
 function place(type: BetType, numbers: Pocket[]): void {
   emit('place', { type, numbers })
 }
 
-const COLOR_CLASS: Record<string, string> = {
-  red: 'cell-red',
-  black: 'cell-black',
-  green: 'cell-green'
-}
-
 function numClass(n: number): string {
-  return COLOR_CLASS[colorOf(n)] ?? 'cell-black'
+  return `cell-${colorOf(n)}`
 }
 
 // Union of every pocket the current bets cover — so the mat lights up what's in play.
@@ -346,7 +210,7 @@ function hotspotLabel(hs: Hotspot): string {
   return betLabel({ type: hs.type, numbers: hs.numbers, stakeCents: 0 })
 }
 
-// Bonus: preview-light the cells a hotspot would cover while it's hovered.
+// Preview-light the cells a hotspot would cover while it's hovered.
 const hoverNumbers = ref<Set<string>>(new Set())
 function previewOn(hs: Hotspot): void {
   hoverNumbers.value = new Set(hs.numbers.map(String))
@@ -532,9 +396,10 @@ function isPreview(n: Pocket): boolean {
   height: calc(3 * 34px + 2 * 3px);
 }
 
-/* Double-zero: two halves */
+/* Double-zero: 0 and 00 split the height of the three number rows evenly */
 .cell-double-zero {
-  height: calc(1.5 * 34px + 1 * 3px);
+  flex: 1;
+  height: auto;
 }
 
 /* 2:1 column bets */

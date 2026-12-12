@@ -302,7 +302,7 @@
       <!-- Bankroll-fan chart -->
       <div>
         <p class="text-[10px] uppercase tracking-widest text-neutral-400 mb-1.5">
-          Bankroll over {{ maxRounds }} rounds — p10–p90 spread of {{ trials.toLocaleString() }} sessions
+          Bankroll over {{ roundsRun }} rounds — p10–p90 spread of {{ result.trials.toLocaleString() }} sessions
         </p>
         <svg
           :viewBox="`0 0 ${fanW} ${fanH}`"
@@ -358,7 +358,7 @@
             fill="#a3a3a3"
             font-size="9"
             font-family="monospace"
-          >{{ maxRounds }} rounds</text>
+          >{{ roundsRun }} rounds</text>
           <text
             :x="fanPadL"
             :y="fanH - 2"
@@ -461,6 +461,7 @@ import { type SystemId, type SystemConfig, type TrialsResult, runTrials } from '
 import { rouletteConfig } from '~~/roulette.config'
 import { formatCents } from '~/utils/format'
 import { nextPaint } from '~/utils/nextPaint'
+import { cryptoSeed } from '~/utils/seed'
 
 // ── Controls ──────────────────────────────────────────────────────────────────
 const chips = rouletteConfig.chips
@@ -481,6 +482,8 @@ const result = ref<TrialsResult | null>(null)
 // Snapshot the start bankroll used for the LAST run, so charts/verdict stay
 // consistent even if the user edits the input before re-running.
 const startBankrollCents = ref<number>(20000)
+// Likewise the round count: the band arrays are that long, whatever the input says now.
+const roundsRun = ref<number>(200)
 
 const systemLabels: Record<SystemId, string> = {
   flat: 'Flat',
@@ -505,6 +508,8 @@ async function run() {
     ? Math.round(targetDollars.value) * 100
     : undefined
 
+  const rounds = Math.min(2000, Math.max(1, Math.round(maxRounds.value || 1)))
+
   const config: SystemConfig = {
     system: system.value,
     variant: variant.value,
@@ -512,16 +517,17 @@ async function run() {
     betType: betType.value,
     baseUnitCents: baseUnitCents.value,
     startBankrollCents: start,
-    maxRounds: Math.max(1, Math.round(maxRounds.value || 1)),
+    maxRounds: rounds,
     tableMaxCents: tableMax,
     ...(target !== undefined ? { targetBankrollCents: target } : {})
   }
 
   // Browser crypto for a fresh seed each run — NOT engine code.
-  const seed = Math.floor((crypto.getRandomValues(new Uint32Array(1))[0]!))
+  const seed = cryptoSeed()
 
   // Snapshot the figures the visualizations depend on.
   startBankrollCents.value = start
+  roundsRun.value = rounds
   targetSnapshot.value = target
 
   // Let the spinner paint before the (synchronous) heavy compute — nextTick
@@ -549,7 +555,7 @@ const fanPadB = 16
 // Downsample band arrays to <= 120 x-samples.
 const MAX_SAMPLES = 120
 const sampleIdx = computed<number[]>(() => {
-  const n = maxRounds.value
+  const n = roundsRun.value
   if (n <= MAX_SAMPLES) return Array.from({ length: n }, (_, i) => i)
   const out: number[] = []
   for (let s = 0; s < MAX_SAMPLES; s++) {
@@ -566,7 +572,7 @@ const fanYMax = computed(() => {
 })
 
 function fanX(roundIdx: number): number {
-  const n = Math.max(1, maxRounds.value - 1)
+  const n = Math.max(1, roundsRun.value - 1)
   const plotW = fanW - fanPadL - fanPadR
   return fanPadL + (roundIdx / n) * plotW
 }
@@ -596,7 +602,7 @@ const medianLine = computed(() => result.value ? polyFromBand(result.value.bands
 
 const fanAriaLabel = computed(() => {
   if (!result.value) return 'Bankroll fan chart'
-  return `Bankroll fan chart over ${maxRounds.value} rounds. Median ends near ${formatCents(result.value.medianFinalCents)} versus a ${formatCents(startBankrollCents.value)} buy-in.`
+  return `Bankroll fan chart over ${roundsRun.value} rounds. Median ends near ${formatCents(result.value.medianFinalCents)} versus a ${formatCents(startBankrollCents.value)} buy-in.`
 })
 
 // ── Outcome histogram geometry ──────────────────────────────────────────────────

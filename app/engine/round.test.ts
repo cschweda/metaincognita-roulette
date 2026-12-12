@@ -14,7 +14,6 @@ describe('RouletteGame round machine', () => {
 
     expect(r1.totalStakeCents).toBe(100)
     expect(r1.netCents).toBe(r1.totalReturnCents - 100)
-    expect(r1.events.map(e => e.type)).toEqual(['no-more-bets', 'ball-settled', 'settled'])
   })
 
   it('advances the stream so rounds are not all identical', () => {

@@ -1,18 +1,6 @@
 import { ref } from 'vue'
 import type { Pocket } from '~/engine/wheel'
-import type { BetType } from '~/engine/bets'
-
-function parseZone(raw: string | null): { type: BetType, numbers: Pocket[] } | null {
-  if (!raw) return null
-  const idx = raw.indexOf(':')
-  if (idx === -1) return null
-  const type = raw.slice(0, idx) as BetType
-  const nums = raw.slice(idx + 1)
-  const numbers: Pocket[] = nums === ''
-    ? []
-    : nums.split(',').map(s => (s === '00' ? '00' : Number(s)))
-  return { type, numbers }
-}
+import { parseBetKey, type BetType } from '~/engine/bets'
 
 export function useChipDrag(onDrop: (descriptor: { type: BetType, numbers: Pocket[] }, cents: number) => void) {
   const dragging = ref(false)
@@ -39,7 +27,7 @@ export function useChipDrag(onDrop: (descriptor: { type: BetType, numbers: Pocke
     if (moved) {
       const el = document.elementFromPoint(ev.clientX, ev.clientY) as Element | null
       const zoneEl = el?.closest('[data-zone]')
-      const descriptor = parseZone(zoneEl?.getAttribute('data-zone') ?? null)
+      const descriptor = parseBetKey(zoneEl?.getAttribute('data-zone'))
       if (descriptor) onDrop(descriptor, chipCents.value)
     }
   }

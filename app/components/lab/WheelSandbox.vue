@@ -76,7 +76,7 @@
         for="sandbox-bias"
         class="text-[10px] uppercase tracking-widest text-neutral-400"
       >
-        Wheel bias — {{ biasLabel }}
+        Fret wear — {{ biasLabel }}
       </label>
       <div class="flex items-center gap-3">
         <input
@@ -94,6 +94,12 @@
         >
         <span class="font-mono text-xs text-neutral-300 w-8 text-right shrink-0">{{ biasPct }}%</span>
       </div>
+      <p class="text-xs text-neutral-400 leading-relaxed">
+        Wears down the frets of five neighbouring pockets. A sound pocket throws a lively ball on to the next
+        about two times in three; a worn one swallows it — so balls bouncing round the rotor pile up at the edge
+        of the worn arc and the pockets just past it go hungry. This is the defect that made real wheels beatable,
+        and a slight one takes a lot of spins to see.
+      </p>
     </div>
 
     <!-- Apply / restore controls -->
@@ -203,9 +209,9 @@
           >{{ formatPercent(result.edge) }}</span>
         </span>
         <span class="text-xs text-neutral-400">
-          theoretical:
-          {{ variant === 'single' ? '2.70%' : '5.26%' }}
-          ({{ variant === 'single' ? 'single-zero' : 'double-zero' }})
+          {{ result.biased ? 'on a true wheel' : 'theoretical' }}:
+          {{ formatPercent(result.theoretical) }}
+          ({{ result.variant === 'single' ? 'single-zero' : 'double-zero' }})
         </span>
       </div>
     </div>
@@ -234,17 +240,25 @@
 import { ref, computed } from 'vue'
 import { useRouletteStore } from '~/stores/roulette'
 import { runFrequencies, chiSquare, measureEdge } from '~/engine/sim'
-import { WHEEL_ORDER, colorOf, pocketCount } from '~/engine/wheel'
+import { WHEEL_ORDER, colorOf, pocketCount, type Variant } from '~/engine/wheel'
 import type { Bet, Rules } from '~/engine/bets'
+import type { WheelCondition } from '~/engine/physics'
+import { edgePct } from '~/engine/ev'
+import { cryptoSeed } from '~/utils/seed'
 import { chiCritical, isUniform } from './sandbox'
 import { formatPercent } from '~/utils/format'
 import { nextPaint } from '~/utils/nextPaint'
 
 interface SimResult {
+  variant: Variant
   counts: number[]
   chi: number
   df: number
+  /** Edge on red measured on the wheel as configured — bias included. */
   edge: number
+  /** The exact edge on red for a true wheel of this variant. */
+  theoretical: number
+  biased: boolean
   fair: boolean
 }
 
@@ -257,14 +271,14 @@ const running = ref(false)
 const result = ref<SimResult | null>(null)
 
 const biasLabel = computed(() => {
-  if (biasPct.value === 0) return 'perfectly true'
-  if (biasPct.value <= 20) return 'very slight'
-  if (biasPct.value <= 50) return 'moderate'
-  if (biasPct.value <= 80) return 'heavy'
-  return 'rigged'
+  if (biasPct.value === 0) return 'none, a true wheel'
+  if (biasPct.value <= 20) return 'slight'
+  if (biasPct.value <= 50) return 'worn'
+  if (biasPct.value <= 80) return 'badly worn'
+  return 'dead frets'
 })
 
-const tableWheelBiased = computed(() => !!store.wheelCondition.biasStrength)
+const tableWheelBiased = computed(() => store.wheelBiased)
 
 // SVG histogram dimensions
 const svgWidth = 400
@@ -290,7 +304,7 @@ const expectedY = computed(() => {
 const histBars = computed(() => {
   if (!result.value) return []
   const counts = result.value.counts
-  const order = WHEEL_ORDER[variant.value]
+  const order = WHEEL_ORDER[result.value.variant]
   const maxCount = Math.max(...counts)
   const maxH = svgHeight - padTop - padBottom
   const barW = svgWidth / counts.length
@@ -318,26 +332,36 @@ async function runSim() {
   // million-spin compute blocks the main thread (nextTick fires pre-paint).
   await nextPaint()
 
-  const cond = biasPct.value > 0
-    ? { biasStrength: biasPct.value / 100, biasCenter: 7, biasWidth: 5 }
-    : {}
-  const seed = (Date.now() & 0xffffffff) >>> 0
-  const counts = runFrequencies(variant.value, spins.value, seed, cond)
+  const cond = sandboxCondition()
+  const v = variant.value
+  const seed = cryptoSeed()
+  const counts = runFrequencies(v, spins.value, seed, cond)
   const chi = chiSquare(counts)
-  const df = pocketCount(variant.value) - 1
+  const df = pocketCount(v) - 1
   const redBet = (): Bet => ({ type: 'red', numbers: [], stakeCents: 100 })
-  const rules: Rules = { variant: variant.value, evenMoney: 'none' }
-  const edge = measureEdge(variant.value, redBet, rules, spins.value, seed ^ 0x55)
-  result.value = { counts, chi, df, edge, fair: isUniform(chi, df) }
+  const rules: Rules = { variant: v, evenMoney: 'none' }
+  // Measured on the same wheel the histogram shows — bias and all.
+  const edge = measureEdge(v, redBet, rules, spins.value, seed ^ 0x55, cond)
+  result.value = {
+    variant: v,
+    counts,
+    chi,
+    df,
+    edge,
+    theoretical: edgePct(redBet(), rules) / 100,
+    biased: biasPct.value > 0,
+    fair: isUniform(chi, df)
+  }
   running.value = false
 }
 
+/** The wheel the slider describes: five pockets with worn frets, or a true wheel. */
+function sandboxCondition(): WheelCondition {
+  return biasPct.value > 0 ? { biasStrength: biasPct.value / 100, biasCenter: 7, biasWidth: 5 } : {}
+}
+
 function applyToTable() {
-  store.setWheelCondition(
-    biasPct.value > 0
-      ? { biasStrength: biasPct.value / 100, biasCenter: 7, biasWidth: 5 }
-      : {}
-  )
+  store.setWheelCondition(sandboxCondition())
 }
 
 function restoreTrue() {

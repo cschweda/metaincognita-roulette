@@ -1,8 +1,9 @@
 <template>
   <canvas
     ref="canvasRef"
-    :width="size"
-    :height="size"
+    :width="Math.round(size * dpr)"
+    :height="Math.round(size * dpr)"
+    :style="{ width: size + 'px', height: size + 'px' }"
     role="img"
     :aria-label="'Roulette wheel'"
   />
@@ -11,6 +12,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { WHEEL_ORDER, colorOf, type Pocket } from '~/engine/wheel'
+import { DIAMONDS, diamondAngle, trajectoryAt, type SpinFrame, type SpinTrajectory } from '~/engine/physics'
 
 const props = withDefaults(defineProps<{
   variant: 'single' | 'double'
@@ -29,6 +31,17 @@ const emit = defineEmits<{
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 
+// Back the canvas with device pixels so the wheel is sharp on high-density
+// screens; all drawing stays in CSS pixels via the context transform.
+const dpr = ref(1)
+function readDpr(): void {
+  dpr.value = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1
+}
+
+// The last frame drawn. Resizing a canvas wipes it, so this is what gets
+// repainted when the size or pixel density changes while the wheel is at rest.
+let lastFrame: { rotor: number, ball: BallState | null, win?: number } = { rotor: 0, ball: null }
+
 // Geometry constants (scaled from the v6 reference which used 560px for CX=280)
 // We scale proportionally to props.size
 const BASE = 560
@@ -44,7 +57,12 @@ const R_OUT_BASE = 176
 const R_LBL_BASE = 150
 const R_IN_BASE = 92
 const R_CONE_BASE = 78
+const R_MOUTH_BASE = 166 // just inside the pocket ring's outer edge
 const R_REST_BASE = 126
+
+const TURN = 2 * Math.PI
+// Quick mode is the same spin played fast-forward, not a different spin.
+const PLAYBACK_RATE = { realistic: 1, quick: 2.6 } as const
 
 const COL: Record<string, string> = { red: '#c1272d', black: '#1a1a1a', green: '#1b7a43' }
 
@@ -72,8 +90,10 @@ interface BallState {
 }
 
 function drawWheel(rotor: number, ball: BallState | null, win?: number): void {
+  lastFrame = { rotor, ball, win }
   const ctx = getCtx()
   if (!ctx) return
+  ctx.setTransform(dpr.value, 0, 0, dpr.value, 0, 0)
 
   const CX = props.size / 2
   const CY = props.size / 2
@@ -187,9 +207,9 @@ function drawWheel(rotor: number, ball: BallState | null, win?: number): void {
   ctx.ellipse(CX, CY - scale(4), scale(12), scale(12), 0, 0, 2 * Math.PI)
   ctx.fill()
 
-  // 8 diamonds
-  for (let d = 0; d < 8; d++) {
-    const a = d * Math.PI / 4 + Math.PI / 8
+  // Deflectors — at the angles the engine's model strikes them
+  for (let d = 0; d < DIAMONDS; d++) {
+    const a = diamondAngle(d) * TURN
     const p = proj(R_DIA, a)
     const s = scale(8)
     ctx.save()
@@ -257,7 +277,24 @@ function isReducedMotion(): boolean {
   return false
 }
 
-function spinTo(pocket: Pocket): Promise<void> {
+/** Ball radius for the engine's bowl depth: rim → deflector ring → pocket mouth → rest. */
+function radiusAt(depth: number): number {
+  const stations = [R_TRACK_BASE, R_DIA_BASE, R_MOUTH_BASE, R_REST_BASE]
+  const i = Math.min(2, Math.max(0, Math.floor(depth)))
+  const f = Math.min(1, Math.max(0, depth - i))
+  return scale(stations[i]! + (stations[i + 1]! - stations[i]!) * f)
+}
+
+function drawFrame(f: SpinFrame, win?: number): void {
+  drawWheel(f.rotor * TURN, { a: f.ball * TURN, r: radiusAt(f.depth), lift: scale(16) * f.lift }, win)
+}
+
+/**
+ * Replay a spin the engine has already run. Every frame is read off the
+ * engine's own trajectory, so the ball comes to rest where the engine put it —
+ * nothing is steered here. Resolves when the ball is at rest.
+ */
+function play(spin: SpinTrajectory): Promise<void> {
   // Ignore if already spinning
   if (isSpinning) return Promise.resolve()
 
@@ -265,88 +302,32 @@ function spinTo(pocket: Pocket): Promise<void> {
     cancelSpin()
     isSpinning = true
 
-    const order = WHEEL_ORDER[props.variant]
-    const N = order.length
-    const step = 2 * Math.PI / N
-    const R_REST = scale(R_REST_BASE)
-
-    const targetIdx = order.indexOf(pocket)
-
-    // Reduced motion: draw rest frame immediately and emit
-    if (isReducedMotion()) {
-      drawWheel(0, { a: (targetIdx + 0.5) * step, r: R_REST, lift: 0 }, targetIdx)
-      emit('settled', pocket)
-      isSpinning = false
-      resolve()
-      return
-    }
-
-    // Full animation — port of v6 spin(), but target is determined externally (targetIdx)
-    const quick = props.speed === 'quick'
-    const Ttot = quick ? 3.8 : 10.0
-    const revs = (quick ? 4 : 7) + Math.floor(Math.random() * (quick ? 2 : 3)) // quick 4–5, realistic 7–9
-    const ballDir = -1 // opposite the rotor
-    const ballStart = Math.random() * 2 * Math.PI
-    const A_final = Math.random() * 2 * Math.PI // ball rests at a random clock position
-    const rotorW = 1.1 // rotor turns gently throughout
-    // Backward-solve: given targetIdx and A_final, where must the rotor be at rest?
-    // rotor_at_rest + (targetIdx+0.5)*step = A_final => rotor_at_rest = A_final - (targetIdx+0.5)*step
-    const rotorAtRest = A_final - (targetIdx + 0.5) * step
-    const rotorStart = rotorAtRest - rotorW * Ttot
-    // PHI: total ball travel so it lands exactly at A_final
-    const delta = ((ballDir * (A_final - ballStart)) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)
-    const PHI = revs * 2 * Math.PI + delta
-
-    const diamonds: number[] = []
-    for (let d = 0; d < 8; d++) {
-      diamonds.push(d * Math.PI / 4 + Math.PI / 8)
-    }
-    const R_TRACK = scale(R_TRACK_BASE)
-    const easeOut = (x: number): number => 1 - Math.pow(1 - x, 2.2)
-    const t0 = performance.now()
-
     const finish = (): void => {
       finishPending = null
       cancelSpin()
-      drawWheel(rotorAtRest, { a: A_final, r: R_REST, lift: 0 }, targetIdx)
-      emit('settled', pocket)
+      drawFrame(trajectoryAt(spin, spin.duration), spin.index)
+      emit('settled', spin.pocket)
       isSpinning = false
       resolve()
     }
+
+    // Reduced motion: no replay, just the resting position.
+    if (isReducedMotion()) {
+      finish()
+      return
+    }
+
     finishPending = finish
+    const rate = PLAYBACK_RATE[props.speed]
+    const t0 = performance.now()
 
     function frame(now: number): void {
-      const t = (now - t0) / 1000
-      if (t >= Ttot) {
+      const t = ((now - t0) / 1000) * rate
+      if (t >= spin.duration) {
         finish()
         return
       }
-
-      const x = t / Ttot
-      const ballAngle = ballStart + ballDir * PHI * easeOut(x)
-      const rotor = rotorStart + rotorW * t
-      let r = R_TRACK
-      let lift = 0
-
-      if (x > 0.6) {
-        // Leave the track, drop into the pockets
-        const k = (x - 0.6) / 0.4
-        const ke = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2
-        r = R_TRACK + (R_REST - R_TRACK) * ke
-        lift = -9 * Math.sin(Math.min(1, k) * Math.PI)
-        // Diamond rattle — radius wobble plus a small vertical hop, so the ball
-        // visibly clatters as it bumps over each deflector (a touch more obvious).
-        for (const da of diamonds) {
-          const dd = Math.abs(Math.atan2(Math.sin(ballAngle - da), Math.cos(ballAngle - da)))
-          if (dd < 0.15 && k < 0.88) {
-            const clatter = Math.sin(t * 55)
-            r += 4.6 * clatter
-            lift += 4 * Math.abs(clatter)
-          }
-        }
-      }
-
-      drawWheel(rotor, { a: ballAngle, r, lift })
+      drawFrame(trajectoryAt(spin, t))
       raf = requestAnimationFrame(frame)
     }
 
@@ -354,17 +335,29 @@ function spinTo(pocket: Pocket): Promise<void> {
   })
 }
 
-defineExpose({ spinTo })
+defineExpose({ play })
 
 onMounted(() => {
+  readDpr()
+  window.addEventListener('resize', readDpr)
   drawWheel(0, null)
 })
+
+// A resize (rotating a phone, dragging to another display) clears the canvas.
+// Mid-spin the next animation frame repaints it; at rest nothing would, so
+// repaint the frame that was showing — rescaled, since radii follow `size`.
+watch([() => props.size, dpr], ([size], [oldSize]) => {
+  const { rotor, ball, win } = lastFrame
+  const k = oldSize ? size / oldSize : 1
+  drawWheel(rotor, ball ? { ...ball, r: ball.r * k, lift: ball.lift * k } : null, win)
+}, { flush: 'post' })
 
 onUnmounted(() => {
   // Resolve (not abandon) any in-flight spin so the caller's commit always
   // runs — otherwise navigating away mid-spin left the game stuck 'spinning'.
   settleNow()
   cancelSpin()
+  window.removeEventListener('resize', readDpr)
 })
 
 // Redraw idle wheel when variant changes

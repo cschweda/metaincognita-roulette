@@ -13,7 +13,7 @@ test('a spin settles even when you navigate away mid-animation', async ({ page }
   await expect(page.locator('.spin-btn')).toBeDisabled() // animation underway
   await page.waitForTimeout(1000) // ~1s into the replay
 
-  await page.getByRole('button', { name: 'History' }).click()
+  await page.getByRole('link', { name: 'History' }).click()
   await expect(page).toHaveURL(/\/history/)
 
   // Leaving the table settles the round — the engine already decided the pocket.

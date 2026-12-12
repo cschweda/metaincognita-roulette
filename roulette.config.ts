@@ -7,7 +7,7 @@ export interface RulePreset {
   label: string
   variant: Variant
   evenMoney: EvenMoneyRule
-  /** Theoretical house edge on most bets, for display (model figure). */
+  /** Headline house edge, for display. config.test.ts pins it to the engine's exact figure. */
   edgePct: number
   blurb: string
 }
@@ -23,6 +23,8 @@ export interface StakeTier {
 export const rouletteConfig = {
   storage: {
     sessionKey: 'roulette-session-v1',
+    /** The spin log, kept apart so placing a chip doesn't rewrite 500 rows. */
+    logKey: 'roulette-session-log-v1',
     statsKey: 'roulette-training-v1'
   },
   /** Pay table mirrors app/engine/bets.ts (single source of truth). */
@@ -40,6 +42,5 @@ export const rouletteConfig = {
   ] satisfies StakeTier[],
   /** Chip denominations offered in the tray (cents). */
   chips: [100, 500, 2_500, 10_000, 50_000],
-  timings: { spinMs: 8800, settleRevealMs: 600 },
   defaultPresetId: 'american'
 } as const

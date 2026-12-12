@@ -17,16 +17,3 @@
     </div>
   </div>
 </template>
-
-<script setup lang="ts">
-import { onMounted } from 'vue'
-import { useRouletteStore } from '~/stores/roulette'
-
-const store = useRouletteStore()
-
-onMounted(() => {
-  // Learn is a standalone destination — read it without an active session.
-  // Load one if it exists, but never force a redirect.
-  if (store.phase === 'setup') store.loadFromLocalStorage()
-})
-</script>

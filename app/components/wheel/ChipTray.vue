@@ -23,10 +23,12 @@
 </template>
 
 <script setup lang="ts">
-import { rouletteConfig } from '../../../roulette.config'
+import { rouletteConfig } from '~~/roulette.config'
 import { formatCents } from '~/utils/format'
 
 const props = defineProps<{
+  /** The denominations this table accepts (nothing below the table minimum). */
+  chips: readonly number[]
   selected: number
   maxCents: number
 }>()
@@ -36,14 +38,14 @@ const emit = defineEmits<{
   dragstart: [payload: { cents: number, ev: PointerEvent }]
 }>()
 
-const chips = rouletteConfig.chips as readonly number[]
-
-// Casino color order, applied by tray position — not by hardcoded cent values,
-// so reconfiguring rouletteConfig.chips can't leave a chip styleless.
+// Casino color order, applied by the chip's place in the full configured set —
+// so a chip keeps its colour at every table, and reconfiguring
+// rouletteConfig.chips can't leave one styleless.
+const ALL_CHIPS = rouletteConfig.chips as readonly number[]
 const CHIP_STYLES = ['chip-white', 'chip-red', 'chip-green', 'chip-black', 'chip-purple'] as const
 
 function chipClass(cents: number): Record<string, boolean> {
-  const idx = Math.max(0, chips.indexOf(cents))
+  const idx = Math.max(0, ALL_CHIPS.indexOf(cents))
   const style = CHIP_STYLES[idx % CHIP_STYLES.length]!
   return {
     [style]: true,

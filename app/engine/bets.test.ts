@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PAYOUTS, COLUMNS, DOZENS, coverage, settleBet, type Bet, type Rules } from './bets'
+import { PAYOUTS, COLUMNS, DOZENS, betKey, parseBetKey, coverage, settleBet, type Bet, type Rules } from './bets'
 
 const AMERICAN: Rules = { variant: 'double', evenMoney: 'none' }
 const EUROPEAN: Rules = { variant: 'single', evenMoney: 'none' }
@@ -10,6 +10,21 @@ describe('pay table (Arizona / Melbourne / Colorado — identical)', () => {
       straight: 35, split: 17, street: 11, corner: 8, firstFive: 6, sixline: 5,
       column: 2, dozen: 2, red: 1, black: 1, odd: 1, even: 1, low: 1, high: 1
     })
+  })
+})
+
+describe('betKey — the identity of a layout position', () => {
+  it('ignores the order the numbers arrive in', () => {
+    expect(betKey('corner', [11, 7, 10, 8])).toBe('corner:7,8,10,11')
+    expect(betKey('firstFive', [3, '00', 1, 0, 2])).toBe('firstFive:0,00,1,2,3')
+    expect(betKey('red', [])).toBe('red:')
+  })
+  it('round-trips through parseBetKey and rejects junk', () => {
+    expect(parseBetKey('split:0,00')).toEqual({ type: 'split', numbers: [0, '00'] })
+    expect(parseBetKey('red:')).toEqual({ type: 'red', numbers: [] })
+    expect(parseBetKey('lucky:7')).toBeNull()
+    expect(parseBetKey('straight:99')).toBeNull()
+    expect(parseBetKey(null)).toBeNull()
   })
 })
 

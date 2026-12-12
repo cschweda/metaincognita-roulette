@@ -5,7 +5,7 @@
       <span
         v-if="result"
         class="text-[11px] font-bold px-2 py-0.5 rounded text-white shrink-0"
-        :style="{ background: pocketColor }"
+        :style="{ background: pocketBg(result.pocket) }"
       >{{ result.pocket }} {{ colorOf(result.pocket).toUpperCase() }}</span>
     </div>
     <div
@@ -43,14 +43,12 @@ import { computed } from 'vue'
 import { useRouletteStore } from '~/stores/roulette'
 import { colorOf } from '~/engine/wheel'
 import { betLabel } from '~/utils/betLabel'
+import { pocketBg } from '~/utils/pocketColor'
 import { formatSignedCents } from '~/utils/format'
 import type { PerBetResult } from '~/engine/round'
 
 const store = useRouletteStore()
 const result = computed(() => store.lastRoundResult)
-
-const COLORS: Record<string, string> = { red: 'var(--chip-red)', black: '#262626', green: 'var(--chip-green)' }
-const pocketColor = computed(() => (result.value ? COLORS[colorOf(result.value.pocket)] ?? '#262626' : '#262626'))
 
 function outcomeText(p: PerBetResult): string {
   if (p.won) return formatSignedCents(p.returnCents - p.bet.stakeCents)
