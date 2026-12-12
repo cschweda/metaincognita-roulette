@@ -80,7 +80,7 @@ describe('makeDrillQuestion — what is shown matches what is checked', () => {
     }
   })
 
-  it('never tells a First Five question that it is priced like the other bets', () => {
+  it('explains the First Five\'s 7.89% edge in payout, coverage and chance questions', () => {
     const ff = ALL.filter(q => q.kind !== 'edge' && q.kind !== 'cost' && q.subjects[0]!.bet.type === 'firstFive')
     expect(ff.length).toBeGreaterThan(0)
     for (const q of ff.filter(q => q.kind !== 'winnings')) expect(q.explanation).toContain('7.89%')

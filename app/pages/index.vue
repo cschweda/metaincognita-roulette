@@ -24,8 +24,9 @@ watch(stakeId, () => {
 const canStart = computed(() => name.value.trim().length > 0 && bankrollCents.value > 0)
 
 // Resume banner — the session plugin has already restored any saved session.
-// Not offered when the last save failed: there would be nothing to resume after a reload.
-const hasResume = computed(() => store.phase !== 'setup' && !store.storageWarning)
+// Offered only when the session itself is in storage. (A failed write of the
+// spin log alone does not stop a resume.)
+const hasResume = computed(() => store.phase !== 'setup' && store.sessionSaved)
 
 async function startGame() {
   if (!canStart.value) return

@@ -71,9 +71,10 @@ const NUMBER_COUNT: Record<BetType, number> = {
 }
 
 /**
- * True when the numbers fit the bet type: the right count, no repeats. Without
- * this a hand-made "straight" naming all 36 numbers would be paid 35:1 on
- * every spin.
+ * True when the numbers fit the bet type: the right count, no repeats. A first,
+ * cheap line of defence for keys read off the page; whether the bet is a real
+ * position on the layout is checked by isLegalBet (utils/legalBets) wherever a
+ * bet is placed or loaded.
  */
 export function isWellFormedBet(type: BetType, numbers: readonly Pocket[]): boolean {
   return numbers.length === NUMBER_COUNT[type] && new Set(numbers).size === numbers.length
