@@ -70,7 +70,7 @@ export function parseBetKey(key: string | null | undefined): { type: BetType, nu
   const idx = key.indexOf(':')
   if (idx === -1) return null
   const type = key.slice(0, idx)
-  if (!(type in PAYOUTS)) return null
+  if (!Object.hasOwn(PAYOUTS, type)) return null // own keys only — not 'constructor' and friends
   const rest = key.slice(idx + 1)
   const numbers: Pocket[] = rest === '' ? [] : rest.split(',').map(s => (s === '00' ? '00' : Number(s)))
   if (numbers.some(n => n !== '00' && (!Number.isInteger(n) || n < 0 || n > 36))) return null

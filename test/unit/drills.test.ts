@@ -60,6 +60,33 @@ describe('makeDrillQuestion — structure', () => {
   })
 })
 
+describe('makeDrillQuestion — what is shown matches what is checked', () => {
+  it('the bet a question is about is named in its prompt', () => {
+    for (const q of ALL.filter(q => q.kind !== 'edge')) {
+      expect(q.prompt, q.prompt).toContain(betLabel(q.subjects[0]!.bet))
+    }
+  })
+
+  it('an edge question\'s first two choices name its two subjects, in order', () => {
+    for (const q of ofKind('edge')) {
+      expect(q.subjects.length).toBe(2)
+      q.subjects.forEach((s, i) => expect(q.choices[i], q.choices.join(' | ')).toContain(betLabel(s.bet)))
+      // When both choices are the same bet, the table is what tells them apart.
+      if (betLabel(q.subjects[0]!.bet) === betLabel(q.subjects[1]!.bet)) {
+        q.subjects.forEach((s, i) => expect(q.choices[i]).toContain(
+          s.rules.evenMoney === 'la_partage' ? 'La Partage' : s.rules.evenMoney === 'surrender' ? 'Surrender' : s.rules.variant === 'single' ? 'European' : 'American'
+        ))
+      }
+    }
+  })
+
+  it('never tells a First Five question that it is priced like the other bets', () => {
+    const ff = ALL.filter(q => q.kind !== 'edge' && q.kind !== 'cost' && q.subjects[0]!.bet.type === 'firstFive')
+    expect(ff.length).toBeGreaterThan(0)
+    for (const q of ff.filter(q => q.kind !== 'winnings')) expect(q.explanation).toContain('7.89%')
+  })
+})
+
 // Each kind's answer is recomputed here from the engine, independently of the generator.
 describe('makeDrillQuestion — answers agree with the engine', () => {
   it('payout: the true pay table entry', () => {

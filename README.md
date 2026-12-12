@@ -74,7 +74,7 @@ The authoritative physics lives in [`app/engine/physics.ts`](app/engine/physics.
 2. **Track** — the ball's speed decays exponentially; it makes 7–11 revolutions before it can no longer hold the rim.
 3. **Drop** — it descends toward the ring of eight deflectors. If its path crosses one it is knocked off course; otherwise it spirals on down.
 4. **Landing** — the pocket under the ball when it reaches the rotor is where it first lands.
-5. **Bounce** — each pocket either holds it or throws it on to the next, until one holds.
+5. **Bounce** — each pocket either holds it or throws it on to the next, until one holds (or, after eight hops, it has no energy left and stays where it is).
 
 The kick off a deflector and the bounce over the frets are chaotic on a real wheel and are drawn rather than resolved. Everything else follows from the launch.
 
