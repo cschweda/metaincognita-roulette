@@ -78,3 +78,59 @@ test('broke modal offers a rebuy that restores the buy-in and logs it', async ({
   expect(session.bankrollCents).toBe(20_000) // re-bought the original buy-in
   expect(session.sessionLog.at(-1)).toMatchObject({ event: 'rebuy', returnCents: 20_000 })
 })
+
+test('reloading mid-spin settles the round instead of voiding it', async ({ page }) => {
+  // Real motion, so the ~10s replay is still running when the page reloads.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await page.getByRole('button', { name: /take a seat/i }).click()
+  await expect(page).toHaveURL(/\/wheel/)
+
+  await page.locator('[data-zone="red:"]').click()
+  await page.locator('.spin-btn').click()
+  await expect(page.locator('.spin-btn')).toBeDisabled()
+  const decided = await page.evaluate(() => JSON.parse(localStorage.getItem('roulette-session-v1')!).pendingPocket)
+  expect(decided).not.toBeNull()
+
+  await page.reload()
+  await expect(page).toHaveURL(/\/wheel/)
+  // The app restores (and settles) the session as it boots — wait for that.
+  await expect.poll(() =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('roulette-session-v1')!).sessionStats.spins)
+  ).toBe(1)
+  const session = await page.evaluate(() => JSON.parse(localStorage.getItem('roulette-session-v1')!))
+  expect(session.spinHistory[0].pocket).toBe(decided)
+  expect(session.bets).toEqual([])
+  expect(session.pendingPocket).toBeNull()
+})
+
+test('a stranded half-back remainder opens the out-of-chips dialog', async ({ page }) => {
+  // 50¢ left on a La Partage table: more than $0, less than any chip.
+  await page.addInitScript(() => {
+    localStorage.setItem('roulette-session-v1', JSON.stringify({
+      version: 1,
+      presetId: 'european-partage',
+      stakeId: 'low',
+      variant: 'single',
+      evenMoney: 'la_partage',
+      playerName: 'E2E',
+      buyInCents: 20_000,
+      bankrollCents: 50,
+      selectedChipCents: 0,
+      bets: [],
+      pendingPocket: null,
+      spinHistory: [{ pocket: 0, netCents: -50 }],
+      sessionStats: { spins: 1, wageredCents: 100, netCents: -50, wins: 0, losses: 1, bestNetCents: 0, worstNetCents: -50 },
+      bankrollHistory: [100, 50],
+      wheelCondition: {},
+      sessionLog: [],
+      spinSpeed: 'realistic'
+    }))
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/wheel')
+  await expect(page.getByText(/out of chips/i).first()).toBeVisible()
+  await page.getByRole('button', { name: /buy more chips/i }).click()
+  const bankroll = await page.evaluate(() => JSON.parse(localStorage.getItem('roulette-session-v1')!).bankrollCents)
+  expect(bankroll).toBe(20_050)
+})

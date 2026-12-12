@@ -121,18 +121,12 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { makeDrillQuestion } from '~/utils/drills'
+import { cryptoSeed } from '~/utils/seed'
 import { rouletteConfig } from '~~/roulette.config'
 
 // Seed from a crypto value so every session is different, then count up so each
 // individual question stays reproducible (makeDrillQuestion is pure).
-function randomSeed(): number {
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    return crypto.getRandomValues(new Uint32Array(1))[0]!
-  }
-  return Math.floor(Math.random() * 0xffffffff)
-}
-
-const seed = ref(randomSeed())
+const seed = ref(cryptoSeed())
 const question = computed(() => makeDrillQuestion(seed.value))
 
 // Per-question answer state.

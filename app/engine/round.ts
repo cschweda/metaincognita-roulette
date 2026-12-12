@@ -3,11 +3,6 @@ import { type Rng, mulberry32 } from './prng'
 import { type Bet, type Rules, settleBet } from './bets'
 import { simulateSpin, type WheelCondition } from './physics'
 
-export interface RoundEvent {
-  type: 'no-more-bets' | 'ball-settled' | 'settled'
-  pocket?: Pocket
-}
-
 export interface PerBetResult {
   bet: Bet
   won: boolean
@@ -20,7 +15,21 @@ export interface RoundResult {
   totalStakeCents: number
   totalReturnCents: number
   netCents: number
-  events: RoundEvent[]
+}
+
+/**
+ * Settle a set of bets against a known pocket. Pure — the same pocket and bets
+ * always give the same result, which is what lets a spin that was decided but
+ * not yet shown be settled again after a reload.
+ */
+export function settleRound(bets: Bet[], pocket: Pocket, rules: Rules): RoundResult {
+  const perBet: PerBetResult[] = bets.map((bet) => {
+    const s = settleBet(bet, pocket, rules)
+    return { bet, won: s.won, returnCents: s.returnCents }
+  })
+  const totalStakeCents = bets.reduce((a, b) => a + b.stakeCents, 0)
+  const totalReturnCents = perBet.reduce((a, p) => a + p.returnCents, 0)
+  return { pocket, perBet, totalStakeCents, totalReturnCents, netCents: totalReturnCents - totalStakeCents }
 }
 
 // One continuous seeded stream per game session (live: crypto-seeded; tests: fixed).
@@ -32,25 +41,7 @@ export class RouletteGame {
   }
 
   playRound(bets: Bet[]): RoundResult {
-    const events: RoundEvent[] = [{ type: 'no-more-bets' }]
     const { pocket } = simulateSpin(this.rng, this.rules.variant, this.cond)
-    events.push({ type: 'ball-settled', pocket })
-
-    const perBet: PerBetResult[] = bets.map((bet) => {
-      const s = settleBet(bet, pocket, this.rules)
-      return { bet, won: s.won, returnCents: s.returnCents }
-    })
-    const totalStakeCents = bets.reduce((a, b) => a + b.stakeCents, 0)
-    const totalReturnCents = perBet.reduce((a, p) => a + p.returnCents, 0)
-    events.push({ type: 'settled', pocket })
-
-    return {
-      pocket,
-      perBet,
-      totalStakeCents,
-      totalReturnCents,
-      netCents: totalReturnCents - totalStakeCents,
-      events
-    }
+    return settleRound(bets, pocket, this.rules)
   }
 }

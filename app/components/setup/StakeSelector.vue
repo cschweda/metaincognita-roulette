@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { rouletteConfig } from '../../../roulette.config'
+import { rouletteConfig } from '~~/roulette.config'
 import { formatCents } from '~/utils/format'
 
 defineProps<{

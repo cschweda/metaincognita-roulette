@@ -23,21 +23,17 @@ watch(stakeId, () => {
 // Validation
 const canStart = computed(() => name.value.trim().length > 0 && bankrollCents.value > 0)
 
-// Resume banner
-const hasResume = ref(false)
-
-onMounted(() => {
-  if (store.loadFromLocalStorage()) {
-    hasResume.value = true
-  }
-})
+// Resume banner — the session plugin has already restored any saved session.
+const hasResume = computed(() => store.phase !== 'setup')
 
 async function startGame() {
   if (!canStart.value) return
   store.initializeGame({
     presetId: presetId.value,
+    stakeId: stakeId.value,
     playerName: name.value.trim(),
     bankrollCents: bankrollCents.value,
+    // The store clamps this up to the smallest chip the table accepts.
     selectedChipCents: rouletteConfig.chips[0]!
   })
   await navigateTo('/wheel')
@@ -49,7 +45,6 @@ async function resumeSession() {
 
 function discardSession() {
   store.clearSession()
-  hasResume.value = false
 }
 </script>
 

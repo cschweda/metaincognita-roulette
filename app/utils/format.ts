@@ -9,10 +9,6 @@ export function formatCents(cents: number): string {
   return `$${dollars.toFixed(2)}`
 }
 
-export function formatRatio(ratio: [number, number]): string {
-  return `${ratio[0]}:${ratio[1]}`
-}
-
 export function formatSignedCents(cents: number): string {
   if (cents === 0) return formatCents(0)
   const prefix = cents > 0 ? '+' : '−'

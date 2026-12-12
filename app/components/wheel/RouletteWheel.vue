@@ -1,8 +1,9 @@
 <template>
   <canvas
     ref="canvasRef"
-    :width="size"
-    :height="size"
+    :width="Math.round(size * dpr)"
+    :height="Math.round(size * dpr)"
+    :style="{ width: size + 'px', height: size + 'px' }"
     role="img"
     :aria-label="'Roulette wheel'"
   />
@@ -28,6 +29,17 @@ const emit = defineEmits<{
 }>()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
+
+// Back the canvas with device pixels so the wheel is sharp on high-density
+// screens; all drawing stays in CSS pixels via the context transform.
+const dpr = ref(1)
+function readDpr(): void {
+  dpr.value = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1
+}
+
+// The last frame drawn. Resizing a canvas wipes it, so this is what gets
+// repainted when the size or pixel density changes while the wheel is at rest.
+let lastFrame: { rotor: number, ball: BallState | null, win?: number } = { rotor: 0, ball: null }
 
 // Geometry constants (scaled from the v6 reference which used 560px for CX=280)
 // We scale proportionally to props.size
@@ -72,8 +84,10 @@ interface BallState {
 }
 
 function drawWheel(rotor: number, ball: BallState | null, win?: number): void {
+  lastFrame = { rotor, ball, win }
   const ctx = getCtx()
   if (!ctx) return
+  ctx.setTransform(dpr.value, 0, 0, dpr.value, 0, 0)
 
   const CX = props.size / 2
   const CY = props.size / 2
@@ -333,15 +347,15 @@ function spinTo(pocket: Pocket): Promise<void> {
         const k = (x - 0.6) / 0.4
         const ke = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2
         r = R_TRACK + (R_REST - R_TRACK) * ke
-        lift = -9 * Math.sin(Math.min(1, k) * Math.PI)
+        lift = scale(-13) * Math.sin(Math.min(1, k) * Math.PI)
         // Diamond rattle — radius wobble plus a small vertical hop, so the ball
         // visibly clatters as it bumps over each deflector (a touch more obvious).
         for (const da of diamonds) {
           const dd = Math.abs(Math.atan2(Math.sin(ballAngle - da), Math.cos(ballAngle - da)))
           if (dd < 0.15 && k < 0.88) {
             const clatter = Math.sin(t * 55)
-            r += 4.6 * clatter
-            lift += 4 * Math.abs(clatter)
+            r += scale(6.8) * clatter
+            lift += scale(5.9) * Math.abs(clatter)
           }
         }
       }
@@ -357,14 +371,26 @@ function spinTo(pocket: Pocket): Promise<void> {
 defineExpose({ spinTo })
 
 onMounted(() => {
+  readDpr()
+  window.addEventListener('resize', readDpr)
   drawWheel(0, null)
 })
+
+// A resize (rotating a phone, dragging to another display) clears the canvas.
+// Mid-spin the next animation frame repaints it; at rest nothing would, so
+// repaint the frame that was showing — rescaled, since radii follow `size`.
+watch([() => props.size, dpr], ([size], [oldSize]) => {
+  const { rotor, ball, win } = lastFrame
+  const k = oldSize ? size / oldSize : 1
+  drawWheel(rotor, ball ? { ...ball, r: ball.r * k, lift: ball.lift * k } : null, win)
+}, { flush: 'post' })
 
 onUnmounted(() => {
   // Resolve (not abandon) any in-flight spin so the caller's commit always
   // runs — otherwise navigating away mid-spin left the game stuck 'spinning'.
   settleNow()
   cancelSpin()
+  window.removeEventListener('resize', readDpr)
 })
 
 // Redraw idle wheel when variant changes

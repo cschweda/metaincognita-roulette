@@ -23,27 +23,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouletteStore } from '~/stores/roulette'
+import { sparkPoints, toPolyline, trendingUp } from '~/utils/sparkline'
 
 const store = useRouletteStore()
 const W = 60
 const H = 18
 
-const up = computed(() => {
-  const v = store.bankrollHistory
-  return v.length < 2 || v[v.length - 1]! >= v[0]!
-})
+const up = computed(() => trendingUp(store.bankrollHistory))
 
 const points = computed(() => {
-  const v = store.bankrollHistory
-  if (v.length < 2) return null
-  const min = Math.min(...v)
-  const max = Math.max(...v)
-  const range = max - min || 1
-  return v.map((y, i) => {
-    const x = (i / (v.length - 1)) * W
-    const yy = H - ((y - min) / range) * (H - 3) - 1.5
-    return `${x.toFixed(1)},${yy.toFixed(1)}`
-  }).join(' ')
+  const pts = sparkPoints(store.bankrollHistory, W, H, 1.5)
+  return pts ? toPolyline(pts) : null
 })
 
 const ariaLabel = computed(() =>

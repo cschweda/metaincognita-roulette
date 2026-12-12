@@ -1,24 +1,26 @@
 <script setup lang="ts">
+import { version } from '~~/package.json'
+
 const route = useRoute()
 const router = useRouter()
 const store = useRouletteStore()
 
+const NAV = [
+  { to: '/history', label: 'History', icon: 'i-lucide-scroll-text' },
+  { to: '/analysis', label: 'Analysis', icon: 'i-lucide-chart-no-axes-combined' },
+  { to: '/learn', label: 'Learn', icon: 'i-lucide-graduation-cap' },
+  { to: '/lab', label: 'Lab', icon: 'i-lucide-flask-conical' },
+  { to: '/drills', label: 'Drills', icon: 'i-lucide-target' }
+] as const
+
 const isSetup = computed(() => route.path === '/')
 const isWheel = computed(() => route.path === '/wheel')
-const isSubPage = computed(() => route.path === '/history' || route.path === '/analysis' || route.path === '/learn' || route.path === '/lab' || route.path === '/drills')
 
 // Back is never destructive: the session autosaves on every mutation, and the
 // setup page offers Resume/Discard for an existing one.
 function handleBack() {
-  if (isWheel.value) {
-    router.push('/')
-  } else if (isSubPage.value) {
-    router.back()
-  }
-}
-
-function goTo(path: string) {
-  router.push(path)
+  if (isWheel.value) router.push('/')
+  else router.back()
 }
 
 const hasActiveSession = computed(() => store.phase !== 'setup')
@@ -75,84 +77,27 @@ const hasActiveSession = computed(() => store.phase !== 'setup')
     <!-- Bottom status bar -->
     <nav class="h-9 flex items-center justify-between px-3 bg-neutral-900 border-t border-neutral-800 shrink-0 z-50">
       <div class="flex items-center gap-3 sm:gap-4">
-        <button
+        <NuxtLink
+          v-for="item in NAV"
+          :key="item.to"
+          :to="item.to"
           class="flex items-center gap-1.5 text-xs transition-colors p-1 -m-1 sm:p-0 sm:m-0 rounded"
-          :class="route.path === '/history'
+          :class="route.path === item.to
             ? 'text-amber-400'
             : 'text-neutral-400 hover:text-neutral-200'"
-          aria-label="History"
-          title="History"
-          @click="goTo('/history')"
+          :aria-label="item.label"
+          :aria-current="route.path === item.to ? 'page' : undefined"
+          :title="item.label"
         >
           <UIcon
-            name="i-lucide-scroll-text"
+            :name="item.icon"
             class="w-4 h-4 sm:w-3.5 sm:h-3.5"
           />
-          <span class="hidden sm:inline">History</span>
-        </button>
-        <button
-          class="flex items-center gap-1.5 text-xs transition-colors p-1 -m-1 sm:p-0 sm:m-0 rounded"
-          :class="route.path === '/analysis'
-            ? 'text-amber-400'
-            : 'text-neutral-400 hover:text-neutral-200'"
-          aria-label="Analysis"
-          title="Analysis"
-          @click="goTo('/analysis')"
-        >
-          <UIcon
-            name="i-lucide-chart-no-axes-combined"
-            class="w-4 h-4 sm:w-3.5 sm:h-3.5"
-          />
-          <span class="hidden sm:inline">Analysis</span>
-        </button>
-        <button
-          class="flex items-center gap-1.5 text-xs transition-colors p-1 -m-1 sm:p-0 sm:m-0 rounded"
-          :class="route.path === '/learn'
-            ? 'text-amber-400'
-            : 'text-neutral-400 hover:text-neutral-200'"
-          aria-label="Learn"
-          title="Learn"
-          @click="goTo('/learn')"
-        >
-          <UIcon
-            name="i-lucide-graduation-cap"
-            class="w-4 h-4 sm:w-3.5 sm:h-3.5"
-          />
-          <span class="hidden sm:inline">Learn</span>
-        </button>
-        <button
-          class="flex items-center gap-1.5 text-xs transition-colors p-1 -m-1 sm:p-0 sm:m-0 rounded"
-          :class="route.path === '/lab'
-            ? 'text-amber-400'
-            : 'text-neutral-400 hover:text-neutral-200'"
-          aria-label="Lab"
-          title="Lab"
-          @click="goTo('/lab')"
-        >
-          <UIcon
-            name="i-lucide-flask-conical"
-            class="w-4 h-4 sm:w-3.5 sm:h-3.5"
-          />
-          <span class="hidden sm:inline">Lab</span>
-        </button>
-        <button
-          class="flex items-center gap-1.5 text-xs transition-colors p-1 -m-1 sm:p-0 sm:m-0 rounded"
-          :class="route.path === '/drills'
-            ? 'text-amber-400'
-            : 'text-neutral-400 hover:text-neutral-200'"
-          aria-label="Drills"
-          title="Drills"
-          @click="goTo('/drills')"
-        >
-          <UIcon
-            name="i-lucide-target"
-            class="w-4 h-4 sm:w-3.5 sm:h-3.5"
-          />
-          <span class="hidden sm:inline">Drills</span>
-        </button>
+          <span class="hidden sm:inline">{{ item.label }}</span>
+        </NuxtLink>
       </div>
       <div class="flex items-center gap-2">
-        <span class="hidden sm:inline text-[10px] text-neutral-400">v0.1.0</span>
+        <span class="hidden sm:inline text-[10px] text-neutral-400">v{{ version }}</span>
         <a
           href="https://github.com/cschweda/metaincognita-roulette"
           target="_blank"

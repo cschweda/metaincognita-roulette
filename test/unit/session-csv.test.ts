@@ -14,7 +14,7 @@ describe('sessionToCsv', () => {
   it('produces the correct header row (with the event column)', () => {
     const csv = sessionToCsv([sampleEntry])
     const firstLine = csv.split('\n')[0]
-    expect(firstLine).toBe('spin,event,number,color,staked_cents,returned_cents,net_cents,bankroll_cents')
+    expect(firstLine).toBe('spin,event,number,color,staked_cents,returned_cents,net_cents,bankroll_cents,wheel')
   })
 
   it('row count equals the log length', () => {
@@ -27,7 +27,7 @@ describe('sessionToCsv', () => {
 
   it('sample row contains the correct number, color, and net — legacy entries default to event "spin"', () => {
     const csv = sessionToCsv([sampleEntry])
-    expect(csv).toContain('1,spin,7,red,500,18000,17500,117500')
+    expect(csv).toContain('1,spin,7,red,500,18000,17500,117500,true')
   })
 
   it('renders a rebuy row with an empty number/color and the amount as returned', () => {
@@ -40,7 +40,11 @@ describe('sessionToCsv', () => {
       bankrollCents: 20_000
     }
     const csv = sessionToCsv([sampleEntry, rebuy])
-    expect(csv).toContain('2,rebuy,,,0,20000,0,20000')
+    expect(csv).toContain('2,rebuy,,,0,20000,0,20000,')
+  })
+
+  it('marks spins played on the Lab\'s biased wheel', () => {
+    expect(sessionToCsv([{ ...sampleEntry, biased: true }])).toContain(',117500,biased')
   })
 
   it('returns empty (header-only) for an empty log', () => {

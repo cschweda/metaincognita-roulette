@@ -30,21 +30,13 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
-
 import { useRouletteStore } from '~/stores/roulette'
-import { sessionToCsv } from '~/utils/sessionCsv'
-import { downloadText } from '~/utils/download'
+import { downloadSessionCsv } from '~/utils/sessionCsv'
 
+// The Lab is a tool — usable with or without an active session.
 const store = useRouletteStore()
 
 function handleDownload() {
-  downloadText('roulette-session.csv', sessionToCsv(store.sessionLog))
+  downloadSessionCsv(store.sessionLog)
 }
-
-onMounted(() => {
-  // The Lab is a tool — usable without an active session. Load one if it exists
-  // (so the hardcore stats reflect your game), but don't force a redirect.
-  if (store.phase === 'setup') store.loadFromLocalStorage()
-})
 </script>

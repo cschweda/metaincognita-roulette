@@ -66,7 +66,7 @@ function fibSequence(maxLen: number): number[] {
   return seq
 }
 
-// Pre-generate enough Fibonacci numbers — 30 covers stakes up to fib[29]×base.
+// Pre-generated Fibonacci numbers; the progression grows the list if a streak outruns it.
 const FIB: number[] = fibSequence(60)
 
 // ── createProgression — independently testable per-system logic ───────────────
@@ -180,12 +180,12 @@ export function simulateSession(config: SystemConfig, rng: Rng): SessionResult {
     const { returnCents } = settleBet(bet, pocket, rules)
 
     // 3. Update bankroll.
-    bankroll += returnCents - actual
+    const net = returnCents - actual
+    bankroll += net
     curve.push(bankroll)
     rounds++
 
     // 4. Net result for progression (strictly > 0 means win).
-    const net = returnCents - actual
     progression.settle(net > 0)
 
     // 5. Target check.
