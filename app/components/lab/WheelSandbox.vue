@@ -76,7 +76,7 @@
         for="sandbox-bias"
         class="text-[10px] uppercase tracking-widest text-neutral-400"
       >
-        Wheel bias — {{ biasLabel }}
+        Fret wear — {{ biasLabel }}
       </label>
       <div class="flex items-center gap-3">
         <input
@@ -94,6 +94,12 @@
         >
         <span class="font-mono text-xs text-neutral-300 w-8 text-right shrink-0">{{ biasPct }}%</span>
       </div>
+      <p class="text-xs text-neutral-400 leading-relaxed">
+        Wears down the frets of five neighbouring pockets. A sound pocket throws a lively ball on to the next
+        about two times in three; a worn one swallows it — so balls bouncing round the rotor pile up at the edge
+        of the worn arc and the pockets just past it go hungry. This is the defect that made real wheels beatable,
+        and a slight one takes a lot of spins to see.
+      </p>
     </div>
 
     <!-- Apply / restore controls -->
@@ -265,11 +271,11 @@ const running = ref(false)
 const result = ref<SimResult | null>(null)
 
 const biasLabel = computed(() => {
-  if (biasPct.value === 0) return 'perfectly true'
-  if (biasPct.value <= 20) return 'very slight'
-  if (biasPct.value <= 50) return 'moderate'
-  if (biasPct.value <= 80) return 'heavy'
-  return 'rigged'
+  if (biasPct.value === 0) return 'none, a true wheel'
+  if (biasPct.value <= 20) return 'slight'
+  if (biasPct.value <= 50) return 'worn'
+  if (biasPct.value <= 80) return 'badly worn'
+  return 'dead frets'
 })
 
 const tableWheelBiased = computed(() => store.wheelBiased)
@@ -349,7 +355,7 @@ async function runSim() {
   running.value = false
 }
 
-/** The wheel the sliders describe: a favoured five-pocket arc, or a true wheel. */
+/** The wheel the slider describes: five pockets with worn frets, or a true wheel. */
 function sandboxCondition(): WheelCondition {
   return biasPct.value > 0 ? { biasStrength: biasPct.value / 100, biasCenter: 7, biasWidth: 5 } : {}
 }

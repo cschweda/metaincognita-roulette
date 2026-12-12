@@ -28,7 +28,7 @@
         <span
           v-if="store.wheelBiased"
           class="biased-badge shrink-0"
-          title="The Lab applied a biased wheel at this table — outcomes favor a sector and the published edge no longer applies. Restore a true wheel in the Lab."
+          title="The Lab applied a biased wheel at this table — worn frets make some pockets come up more than others, so the published edge no longer applies. Restore a true wheel in the Lab."
         >
           <UIcon
             name="i-lucide-triangle-alert"
@@ -196,7 +196,7 @@ import { useFitScale } from '~/composables/useFitScale'
 import { formatCents } from '~/utils/format'
 import { downloadSessionCsv } from '~/utils/sessionCsv'
 import { betLabel } from '~/utils/betLabel'
-import type { Pocket } from '~/engine/wheel'
+import type { SpinTrajectory } from '~/engine/physics'
 import RouletteWheel from '~/components/wheel/RouletteWheel.vue'
 import ResultBadge from '~/components/wheel/ResultBadge.vue'
 import RouletteMat from '~/components/wheel/RouletteMat.vue'
@@ -209,7 +209,7 @@ import EvAdvisor from '~/components/wheel/EvAdvisor.vue'
 
 const store = useRouletteStore()
 const { dragging: dragActive, chipCents: dragChipCents, x: dragX, y: dragY, start: dragStart } = useChipDrag(placeChip)
-const wheelRef = ref<{ spinTo: (p: Pocket) => Promise<void> } | null>(null)
+const wheelRef = ref<{ play: (spin: SpinTrajectory) => Promise<void> } | null>(null)
 const historyPockets = computed(() => store.spinHistory.map(s => s.pocket))
 const lastNet = ref<number | null>(null)
 
@@ -322,7 +322,7 @@ async function spin() {
   if (!wheelRef.value) return
   // The round is decided and saved here; the wheel only replays it.
   const result = store.computeSpin()
-  await wheelRef.value.spinTo(result.pocket)
+  if (result.spin) await wheelRef.value.play(result.spin)
   store.commitSpin(result)
   const net = result.netCents
   lastNet.value = net
