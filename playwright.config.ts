@@ -14,7 +14,8 @@ export default defineConfig({
     command: 'pnpm generate && pnpm preview',
     env: { PORT: '3100' },
     url: 'http://localhost:3100',
-    reuseExistingServer: !process.env.CI,
+    // Never reuse whatever is on the port: it could be a stale dev server.
+    reuseExistingServer: false,
     timeout: 240_000
   }
 })

@@ -376,7 +376,7 @@
       <!-- Outcome histogram -->
       <div>
         <p class="text-[10px] uppercase tracking-widest text-neutral-400 mb-1.5">
-          Where {{ trials.toLocaleString() }} sessions finished
+          Where {{ result.trials.toLocaleString() }} sessions finished
         </p>
         <svg
           :viewBox="`0 0 ${histW} ${histH}`"
@@ -423,7 +423,7 @@
       <!-- Verdict -->
       <div class="rounded-lg px-4 py-3 bg-rose-900/40 ring-1 ring-rose-700/40">
         <p class="text-sm font-bold text-rose-200 leading-snug">
-          Across {{ trials.toLocaleString() }} sessions you finished below your
+          Across {{ result.trials.toLocaleString() }} sessions you finished below your
           {{ formatCents(startBankrollCents) }} buy-in {{ pctBelow.toFixed(1) }}% of the time.
         </p>
         <p class="text-xs text-neutral-400 mt-1">

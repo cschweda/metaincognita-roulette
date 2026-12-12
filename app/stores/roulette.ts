@@ -114,11 +114,14 @@ export const useRouletteStore = defineStore('roulette', {
       try {
         // The log is the bulk of a long session and changes only on a spin or
         // re-buy, so it is written only then — not on every chip.
+        // The session goes first: if the log write then fails, the log is only
+        // missing a row and stays dirty for the next save — whereas a log row
+        // without its session would be settled, and logged, a second time.
+        localStorage.setItem(rouletteConfig.storage.sessionKey, serializeSession(this.snapshot()))
         if (this.logDirty) {
           localStorage.setItem(rouletteConfig.storage.logKey, serializeLog(this.sessionLog))
           this.logDirty = false
         }
-        localStorage.setItem(rouletteConfig.storage.sessionKey, serializeSession(this.snapshot()))
         this.storageWarning = false
       } catch {
         this.storageWarning = true
@@ -135,8 +138,9 @@ export const useRouletteStore = defineStore('roulette', {
         localStorage.removeItem(rouletteConfig.storage.logKey)
         return false
       }
-      // A session saved before the log had its own key: move it there on the next save.
-      this.logDirty = storedLog === null
+      // Write the log back on the next save, whatever was read: that moves an
+      // old in-blob log to its own key and replaces a missing or damaged one.
+      this.logDirty = true
       this.$patch(Object.fromEntries(SESSION_FIELDS.map(k => [k, session[k]])))
       this.newGame()
       this.phase = 'betting'

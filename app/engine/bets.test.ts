@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PAYOUTS, COLUMNS, DOZENS, betKey, parseBetKey, coverage, settleBet, type Bet, type Rules } from './bets'
+import { PAYOUTS, COLUMNS, DOZENS, betKey, parseBetKey, coverage, settleBet, type Bet, type BetType, type Rules } from './bets'
 
 const AMERICAN: Rules = { variant: 'double', evenMoney: 'none' }
 const EUROPEAN: Rules = { variant: 'single', evenMoney: 'none' }
@@ -20,8 +20,17 @@ describe('betKey — the identity of a layout position', () => {
     expect(betKey('red', [])).toBe('red:')
   })
   it('round-trips through parseBetKey and rejects junk', () => {
-    expect(parseBetKey('split:0,00')).toEqual({ type: 'split', numbers: [0, '00'] })
-    expect(parseBetKey('red:')).toEqual({ type: 'red', numbers: [] })
+    const positions: { type: BetType, numbers: Bet['numbers'] }[] = [
+      { type: 'split', numbers: [0, '00'] },
+      { type: 'red', numbers: [] },
+      { type: 'corner', numbers: [7, 8, 10, 11] },
+      { type: 'firstFive', numbers: [0, '00', 1, 2, 3] },
+      { type: 'column', numbers: COLUMNS[2]! }
+    ]
+    for (const p of positions) expect(parseBetKey(betKey(p.type, p.numbers))).toEqual(p)
+    // Inherited object keys are not bet types.
+    expect(parseBetKey('constructor:17')).toBeNull()
+    expect(parseBetKey('toString:')).toBeNull()
     expect(parseBetKey('lucky:7')).toBeNull()
     expect(parseBetKey('straight:99')).toBeNull()
     expect(parseBetKey(null)).toBeNull()

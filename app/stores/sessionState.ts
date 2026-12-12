@@ -84,11 +84,18 @@ export function serializeLog(log: SpinLogEntry[]): string {
   return JSON.stringify(log)
 }
 
+function isLogEntry(v: unknown): v is SpinLogEntry {
+  if (typeof v !== 'object' || v === null) return false
+  const e = v as Record<string, unknown>
+  return (e.pocket === null || isPocketValue(e.pocket))
+    && isNum(e.stakeCents) && isNum(e.returnCents) && isNum(e.netCents) && isNum(e.bankrollCents)
+}
+
 function parseLog(raw: string | null | undefined): SpinLogEntry[] | null {
   if (!raw) return null
   try {
     const data: unknown = JSON.parse(raw)
-    return Array.isArray(data) ? data as SpinLogEntry[] : null
+    return Array.isArray(data) ? data.filter(isLogEntry) : null
   } catch {
     return null
   }
@@ -149,7 +156,7 @@ export function parseSession(raw: string, rawLog?: string | null): RouletteSessi
   const session = data as RouletteSession
   if (!Array.isArray(session.bankrollHistory) || !session.bankrollHistory.every(isNum)) session.bankrollHistory = []
   if (typeof session.wheelCondition !== 'object' || session.wheelCondition === null) session.wheelCondition = {}
-  session.sessionLog = parseLog(rawLog) ?? (Array.isArray(session.sessionLog) ? session.sessionLog : [])
+  session.sessionLog = parseLog(rawLog) ?? (Array.isArray(session.sessionLog) ? session.sessionLog.filter(isLogEntry) : [])
   if (session.spinSpeed !== 'quick') session.spinSpeed = 'realistic'
   if (!isPocketValue(session.pendingPocket)) session.pendingPocket = null
 
