@@ -110,7 +110,7 @@ function build(
 // fairly pay 6.2:1 on that basis, and it pays 6:1.
 const FIRST_FIVE: Bet = { type: 'firstFive', numbers: [0, '00', 1, 2, 3], stakeCents: STAKE_CENTS }
 const FIRST_FIVE_NOTE = 'The First Five is the exception on the layout: five numbers priced like every other bet '
-  + 'would pay 6.2:1, but it pays only 6:1 — so on top of the two zeros it carries a worse edge, '
+  + 'would pay 6.2:1 (and 6.6:1 would be truly fair on 38 pockets), but it pays only 6:1 — so on top of the two zeros it carries a worse edge, '
   + `${pct(edgePct(FIRST_FIVE, PLAIN.double))} against ${pct(edgePct({ ...FIRST_FIVE, type: 'red', numbers: [] }, PLAIN.double))}.`
 
 /** Why the payout is a bad price — with the First Five called out as the worse one. */

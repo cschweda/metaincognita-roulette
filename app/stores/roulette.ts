@@ -6,19 +6,16 @@ import { betKey, type BetType, type EvenMoneyRule, type Bet, type Rules } from '
 import { RouletteGame, settleRound, type RoundResult } from '../engine/round'
 import type { WheelCondition } from '../engine/physics'
 import { cryptoSeed128 } from '../utils/seed'
+import { isLegalBet } from '../utils/legalBets'
 import { formatCents } from '../utils/format'
 import {
-  SESSION_VERSION, SESSION_FIELDS, serializeSession, serializeLog, parseSession,
+  SESSION_VERSION, SESSION_FIELDS, HISTORY_LIMIT, BANKROLL_HISTORY_LIMIT, LOG_LIMIT, serializeSession, serializeLog, parseSession,
   type RouletteSession, type SpinRecord, type SessionStats, type SpinLogEntry, type SpinSpeed
 } from './sessionState'
 
 export type Phase = 'setup' | 'betting' | 'spinning'
 
 export interface BetDescriptor { type: BetType, numbers: Pocket[] }
-
-const HISTORY_LIMIT = 50
-const BANKROLL_HISTORY_LIMIT = 60
-const LOG_LIMIT = 500
 
 const CHIPS = rouletteConfig.chips as readonly number[]
 
@@ -223,8 +220,7 @@ export const useRouletteStore = defineStore('roulette', {
     checkBet(descriptor: BetDescriptor, stakeCents: number): string | null {
       if (this.phase !== 'betting') return 'No more bets — the wheel is spinning.'
       if (!Number.isInteger(stakeCents) || stakeCents <= 0) return 'Out of chips for this round.'
-      const needsDoubleZero = descriptor.type === 'firstFive' || descriptor.numbers.includes('00')
-      if (needsDoubleZero && this.variant !== 'double') return 'That bet is not on this layout.'
+      if (!isLegalBet(descriptor.type, descriptor.numbers, this.variant)) return 'That bet is not on this layout.'
       if (stakeCents > this.bankrollCents) return 'Not enough in your bankroll for that chip.'
       const { minBetCents, maxBetCents } = this.stake
       if (stakeCents < minBetCents) return `Table minimum is ${formatCents(minBetCents)}.`
