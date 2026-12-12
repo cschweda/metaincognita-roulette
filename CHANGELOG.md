@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Repository settings from the security audit: `main` is a protected branch (pull request and passing CI required, no force-push or deletion, administrators included) and Dependabot alerts are on.
+- Repository settings from the security audit: `main` is a protected branch (pull request and passing CI required, no force-push or deletion; the administrator can bypass for an emergency fix) and Dependabot alerts are on.
 - **Security: full red/blue audit (2026-12-12)** — findings and mitigations are in the README's Security section. In short: the Content-Security-Policy no longer allows inline scripts (the build hashes each one and writes the policy); icons are bundled, so a visit makes no third-party request; dependencies are upgraded (Nuxt 4.7, Nuxt UI 4.13) from 140 known advisories to none in production dependencies; Nuxt DevTools is off unless `NUXT_DEVTOOLS=1`; stored sessions, logs and bets are validated far more strictly (no impossible bets, no CSV injection, no unsafe numbers); `nitro.json` is no longer published; the CI token is read-only; `Permissions-Policy`, `Cross-Origin-Opener-Policy` and a longer HSTS are sent.
 - `pnpm preview` now serves the generated site with its published headers (`scripts/serve-dist.mjs`), and the browser tests run against that — 15 tests, eight of them security checks.
 - Fixed: the Expected Value panel's icon never rendered; the "Session saved" banner wraps cleanly on a phone.
