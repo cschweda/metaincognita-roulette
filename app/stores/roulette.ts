@@ -8,17 +8,13 @@ import type { WheelCondition } from '../engine/physics'
 import { cryptoSeed128 } from '../utils/seed'
 import { formatCents } from '../utils/format'
 import {
-  SESSION_VERSION, SESSION_FIELDS, serializeSession, serializeLog, parseSession,
+  SESSION_VERSION, SESSION_FIELDS, HISTORY_LIMIT, BANKROLL_HISTORY_LIMIT, LOG_LIMIT, serializeSession, serializeLog, parseSession,
   type RouletteSession, type SpinRecord, type SessionStats, type SpinLogEntry, type SpinSpeed
 } from './sessionState'
 
 export type Phase = 'setup' | 'betting' | 'spinning'
 
 export interface BetDescriptor { type: BetType, numbers: Pocket[] }
-
-const HISTORY_LIMIT = 50
-const BANKROLL_HISTORY_LIMIT = 60
-const LOG_LIMIT = 500
 
 const CHIPS = rouletteConfig.chips as readonly number[]
 

@@ -64,7 +64,22 @@ export function betKey(type: BetType, numbers: readonly Pocket[]): string {
   return type + ':' + sorted.join(',')
 }
 
-/** Inverse of betKey. Returns null for anything that is not a known bet type. */
+/** How many numbers a bet of each type names (outside bets derive theirs from the type). */
+const NUMBER_COUNT: Record<BetType, number> = {
+  straight: 1, split: 2, street: 3, corner: 4, firstFive: 5, sixline: 6, column: 12, dozen: 12,
+  red: 0, black: 0, odd: 0, even: 0, low: 0, high: 0
+}
+
+/**
+ * True when the numbers fit the bet type: the right count, no repeats. Without
+ * this a hand-made "straight" naming all 36 numbers would be paid 35:1 on
+ * every spin.
+ */
+export function isWellFormedBet(type: BetType, numbers: readonly Pocket[]): boolean {
+  return numbers.length === NUMBER_COUNT[type] && new Set(numbers).size === numbers.length
+}
+
+/** Inverse of betKey. Returns null for anything that is not a well-formed bet of a known type. */
 export function parseBetKey(key: string | null | undefined): { type: BetType, numbers: Pocket[] } | null {
   if (!key) return null
   const idx = key.indexOf(':')
@@ -74,6 +89,7 @@ export function parseBetKey(key: string | null | undefined): { type: BetType, nu
   const rest = key.slice(idx + 1)
   const numbers: Pocket[] = rest === '' ? [] : rest.split(',').map(s => (s === '00' ? '00' : Number(s)))
   if (numbers.some(n => n !== '00' && (!Number.isInteger(n) || n < 0 || n > 36))) return null
+  if (!isWellFormedBet(type as BetType, numbers)) return null
   return { type: type as BetType, numbers }
 }
 

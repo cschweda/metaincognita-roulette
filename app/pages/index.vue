@@ -68,10 +68,10 @@ function discardSession() {
         <!-- Resume banner -->
         <div
           v-if="hasResume"
-          class="flex items-center justify-between rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3"
         >
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span class="w-2 h-2 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
             <span class="text-sm text-emerald-300 font-medium">Session saved — pick up where you left off.</span>
           </div>
           <div class="flex items-center gap-2 shrink-0">

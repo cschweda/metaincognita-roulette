@@ -1,9 +1,15 @@
 import { rouletteConfig } from '../../roulette.config'
 import type { Variant, Pocket } from '../engine/wheel'
-import { PAYOUTS, type EvenMoneyRule, type Bet } from '../engine/bets'
+import { PAYOUTS, isWellFormedBet, type EvenMoneyRule, type Bet, type BetType } from '../engine/bets'
 import type { WheelCondition } from '../engine/physics'
 
 export const SESSION_VERSION = 1 as const
+
+/** How much of each history is kept — in memory and when reading it back. */
+export const HISTORY_LIMIT = 50
+export const BANKROLL_HISTORY_LIMIT = 60
+export const LOG_LIMIT = 500
+const NAME_LIMIT = 32
 
 export type SpinSpeed = 'realistic' | 'quick'
 
@@ -84,21 +90,55 @@ export function serializeLog(log: SpinLogEntry[]): string {
   return JSON.stringify(log)
 }
 
-function isLogEntry(v: unknown): v is SpinLogEntry {
-  if (typeof v !== 'object' || v === null) return false
+/**
+ * A log row exactly as the app writes it. Anything else is dropped: the log is
+ * read back from storage and exported to CSV, so a row is rebuilt from known
+ * fields rather than trusted as found.
+ */
+function cleanLogEntry(v: unknown): SpinLogEntry | null {
+  if (typeof v !== 'object' || v === null) return null
   const e = v as Record<string, unknown>
-  return (e.pocket === null || isPocketValue(e.pocket))
-    && isNum(e.stakeCents) && isNum(e.returnCents) && isNum(e.netCents) && isNum(e.bankrollCents)
+  const event = e.event === undefined ? 'spin' : e.event
+  if (event !== 'spin' && event !== 'rebuy') return null
+  // A spin has a pocket; a re-buy does not.
+  if (event === 'spin' ? !isPocketValue(e.pocket) : e.pocket !== null) return null
+  if (!isCents(e.stakeCents) || !isCents(e.returnCents) || !isCents(e.bankrollCents)) return null
+  if (!Number.isSafeInteger(e.netCents)) return null
+  const row: SpinLogEntry = {
+    pocket: e.pocket as Pocket | null,
+    stakeCents: e.stakeCents,
+    returnCents: e.returnCents,
+    netCents: e.netCents as number,
+    bankrollCents: e.bankrollCents
+  }
+  if (e.event !== undefined) row.event = event
+  if (e.biased === true) row.biased = true
+  return row
+}
+
+function cleanLog(rows: unknown[]): SpinLogEntry[] {
+  return rows.map(cleanLogEntry).filter((r): r is SpinLogEntry => r !== null).slice(-LOG_LIMIT)
 }
 
 function parseLog(raw: string | null | undefined): SpinLogEntry[] | null {
   if (!raw) return null
   try {
     const data: unknown = JSON.parse(raw)
-    return Array.isArray(data) ? data.filter(isLogEntry) : null
+    return Array.isArray(data) ? cleanLog(data) : null
   } catch {
     return null
   }
+}
+
+/** Only the three known settings, each forced into its range. */
+function cleanWheelCondition(v: unknown): WheelCondition {
+  if (typeof v !== 'object' || v === null) return {}
+  const c = v as Record<string, unknown>
+  const out: WheelCondition = {}
+  if (isNum(c.biasStrength)) out.biasStrength = Math.min(1, Math.max(0, c.biasStrength))
+  if (isNum(c.biasCenter)) out.biasCenter = Math.min(37, Math.max(0, Math.floor(c.biasCenter)))
+  if (isNum(c.biasWidth)) out.biasWidth = Math.min(38, Math.max(0, Math.floor(c.biasWidth)))
+  return out
 }
 
 const BET_TYPES: ReadonlySet<string> = new Set(Object.keys(PAYOUTS))
@@ -107,7 +147,8 @@ function isPocketValue(v: unknown): v is Pocket {
   return v === '00' || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 36)
 }
 
-const isCents = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
+// Safe integers only: beyond 2^53 cents arithmetic stops being exact.
+const isCents = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
 function isValidBet(v: unknown): v is Bet {
@@ -115,6 +156,7 @@ function isValidBet(v: unknown): v is Bet {
   const b = v as Record<string, unknown>
   return typeof b.type === 'string' && BET_TYPES.has(b.type)
     && Array.isArray(b.numbers) && b.numbers.every(isPocketValue)
+    && isWellFormedBet(b.type as BetType, b.numbers as Pocket[])
     && isCents(b.stakeCents) && b.stakeCents > 0
 }
 
@@ -149,14 +191,18 @@ export function parseSession(raw: string, rawLog?: string | null): RouletteSessi
   if (!isCents(d.selectedChipCents)) return null
   if (typeof d.sessionStats !== 'object' || d.sessionStats === null) return null
   const rawStats = d.sessionStats as Record<string, unknown>
-  if (!isCents(rawStats.spins) || !isCents(rawStats.wageredCents) || !isNum(rawStats.netCents)) return null
+  if (!isCents(rawStats.spins) || !isCents(rawStats.wageredCents) || !Number.isSafeInteger(rawStats.netCents)) return null
   if (!d.spinHistory.every(s => typeof s === 'object' && s !== null
     && isPocketValue((s as SpinRecord).pocket) && isNum((s as SpinRecord).netCents))) return null
 
   const session = data as RouletteSession
   if (!Array.isArray(session.bankrollHistory) || !session.bankrollHistory.every(isNum)) session.bankrollHistory = []
-  if (typeof session.wheelCondition !== 'object' || session.wheelCondition === null) session.wheelCondition = {}
-  session.sessionLog = parseLog(rawLog) ?? (Array.isArray(session.sessionLog) ? session.sessionLog.filter(isLogEntry) : [])
+  session.wheelCondition = cleanWheelCondition(session.wheelCondition)
+  session.sessionLog = parseLog(rawLog) ?? (Array.isArray(session.sessionLog) ? cleanLog(session.sessionLog) : [])
+  // Nothing read back may be larger than the app would have written.
+  session.playerName = session.playerName.slice(0, NAME_LIMIT)
+  session.spinHistory = session.spinHistory.slice(0, HISTORY_LIMIT)
+  session.bankrollHistory = session.bankrollHistory.slice(-BANKROLL_HISTORY_LIMIT)
   if (session.spinSpeed !== 'quick') session.spinSpeed = 'realistic'
   if (!isPocketValue(session.pendingPocket)) session.pendingPocket = null
 

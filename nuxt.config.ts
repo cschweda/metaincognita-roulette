@@ -1,7 +1,9 @@
 export default defineNuxtConfig({
   modules: ['@pinia/nuxt', '@nuxt/eslint', '@nuxt/ui', '@nuxt/test-utils'],
   ssr: false,
-  devtools: { enabled: true },
+  // Off unless asked for: the dev server is reachable from the local network,
+  // and DevTools exposes an RPC channel on it. `NUXT_DEVTOOLS=1 pnpm dev` turns it on.
+  devtools: { enabled: process.env.NUXT_DEVTOOLS === '1' },
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
@@ -25,8 +27,16 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   colorMode: { preference: 'dark', fallback: 'dark' },
   compatibilityDate: '2025-01-15',
-  vite: {
-    optimizeDeps: { include: ['@vue/devtools-core', '@vue/devtools-kit'] }
-  },
-  eslint: { config: { stylistic: { commaDangle: 'never', braceStyle: '1tbs' } } }
+  eslint: { config: { stylistic: { commaDangle: 'never', braceStyle: '1tbs' } } },
+  // Icons ship inside the bundle. Nothing is fetched from the Iconify API at
+  // runtime, so a visit makes no third-party request at all.
+  icon: {
+    provider: 'none',
+    clientBundle: {
+      scan: true,
+      // Used by Nuxt UI's own components (button spinner, modal and toast close).
+      icons: ['lucide:loader-circle', 'lucide:x', 'lucide:circle-check', 'lucide:circle-x', 'lucide:chevron-down'],
+      sizeLimitKb: 64
+    }
+  }
 })

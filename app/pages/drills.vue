@@ -148,7 +148,9 @@ function loadScore(): void {
     const raw = localStorage.getItem(SCORE_KEY)
     if (!raw) return
     const d = JSON.parse(raw) as Record<string, unknown>
-    if (typeof d.correct === 'number' && typeof d.total === 'number' && typeof d.streak === 'number') {
+    // A score is three whole counts with correct ≤ total; anything else is discarded.
+    const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+    if (count(d.correct) && count(d.total) && count(d.streak) && d.correct <= d.total && d.streak <= d.correct) {
       correct.value = d.correct
       total.value = d.total
       streak.value = d.streak
