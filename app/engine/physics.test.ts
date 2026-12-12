@@ -96,18 +96,26 @@ describe('replay — the animation is the engine\'s own trajectory', () => {
   it('never teleports: the ball and rotor move continuously from release to rest', () => {
     const r = mulberry32(71)
     const dt = 1 / 240
-    for (let i = 0; i < 200; i++) {
-      const s = simulateTrajectory(r, 'single')
+    // Largest step seen in any frame of any spin (one assertion per quantity,
+    // not one per frame — this walks ~100,000 frames).
+    let ball = 0
+    let rotor = 0
+    let depth = 0
+    for (let i = 0; i < 40; i++) {
+      const s = simulateTrajectory(r, i % 2 ? 'double' : 'single')
       let prev = trajectoryAt(s, 0)
       for (let t = dt; t <= s.duration + dt; t += dt) {
         const f = trajectoryAt(s, t)
-        // Fastest legitimate motion is the launch speed (2.5 rev/s) — allow a little over.
-        expect(Math.abs(f.ball - prev.ball)).toBeLessThan(3 * dt)
-        expect(Math.abs(f.rotor - prev.rotor)).toBeLessThan(0.5 * dt)
-        expect(Math.abs(f.depth - prev.depth)).toBeLessThan(0.05)
+        ball = Math.max(ball, Math.abs(f.ball - prev.ball))
+        rotor = Math.max(rotor, Math.abs(f.rotor - prev.rotor))
+        depth = Math.max(depth, Math.abs(f.depth - prev.depth))
         prev = f
       }
     }
+    // Fastest legitimate motion is the launch speed (2.5 rev/s) — allow a little over.
+    expect(ball).toBeLessThan(3 * dt)
+    expect(rotor).toBeLessThan(0.5 * dt)
+    expect(depth).toBeLessThan(0.05)
   })
 
   it('the ball only ever goes down the bowl', () => {
