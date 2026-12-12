@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@nuxt/eslint": "^1.17.0",
-    "@nuxt/test-utils": "4.0.0",
+    "@nuxt/test-utils": "4.5.0",
     "@playwright/test": "^1.66.0",
     "@vue/test-utils": "^2.6.0",
     "eslint": "^10.17.0",
@@ -41,12 +41,9 @@
   },
   "pnpm": {
     "overrides": {
-      "@nuxt/devtools": ">=3.3.1",
-      "simple-git": ">=4.0.1",
-      "@simple-git/argv-parser": ">=2.0.1",
       "tar": ">=8.0.2",
-      "valibot": ">=1.4.2",
-      "minimatch@>=7.0.0 <11.0.8": ">=11.0.8"
+      "minimatch@>=7.0.0 <11.0.8": ">=11.0.8",
+      "js-beautify>glob": ">=14.0.6"
     }
   }
 }
