@@ -19,12 +19,23 @@ function watchForProblems(page: Page): string[] {
   return problems
 }
 
-test('the server under test sends the published policy', async ({ request }) => {
-  const res = await request.get('/wheel')
-  expect(res.headers()['content-security-policy']).toBe(CSP)
-  // …and does not serve files from outside the site.
-  const escape = await request.get('/..%2f..%2fpackage.json')
-  expect(await escape.text()).not.toContain('"devDependencies"')
+test('the server under test sends the published headers', async ({ request }) => {
+  const h = (await request.get('/wheel')).headers()
+  expect(h['content-security-policy']).toBe(CSP)
+  expect(h['x-frame-options']).toBe('DENY')
+  expect(h['x-content-type-options']).toBe('nosniff')
+  expect(h['referrer-policy']).toBe('strict-origin-when-cross-origin')
+  expect(h['cross-origin-opener-policy']).toBe('same-origin')
+  expect(h['strict-transport-security']).toContain('includeSubDomains')
+  expect(h['permissions-policy']).toContain('camera=()')
+})
+
+test('paths outside the site, dotfiles and unknown paths are not found', async ({ request }) => {
+  for (const path of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/.env', '/.git/config', '/nitro.json', '/no-such-page']) {
+    const res = await request.get(path)
+    expect(res.status(), path).toBe(404)
+    expect(res.headers()['content-type'], path).toContain('text/html')
+  }
 })
 
 test('the published policy allows no inline or third-party script', () => {
@@ -65,8 +76,9 @@ test('the whole app works under the published policy, with no violations', async
 test('a visit talks to no other server, sets no cookie and registers no worker', async ({ page, context, baseURL }) => {
   const elsewhere: string[] = []
   page.on('request', (r) => {
-    const url = r.url()
-    if (!url.startsWith(baseURL!) && !url.startsWith('data:') && !url.startsWith('blob:')) elsewhere.push(url)
+    const url = new URL(r.url())
+    if (url.protocol === 'data:' || url.protocol === 'blob:') return
+    if (url.origin !== new URL(baseURL!).origin) elsewhere.push(r.url())
   })
   for (const path of ROUTES) {
     await page.goto(path, { waitUntil: 'networkidle' })
@@ -79,7 +91,8 @@ test('a visit talks to no other server, sets no cookie and registers no worker',
 test('every icon is drawn from the bundle', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /take a seat/i }).click()
-  for (const path of ['/wheel', '/drills', '/lab']) {
+  await expect(page).toHaveURL(/\/wheel/)
+  for (const path of ROUTES) {
     await page.goto(path)
     const icons = page.locator('[class*="i-lucide"], [class*="i-simple-icons"], svg.iconify, span.iconify')
     await expect(icons.first()).toBeVisible()

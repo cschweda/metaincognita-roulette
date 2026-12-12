@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { parseSession, serializeSession, LOG_LIMIT, HISTORY_LIMIT, type RouletteSession } from '../../app/stores/sessionState'
 import { parseBetKey, isWellFormedBet, settleBet } from '../../app/engine/bets'
 import { sessionToCsv } from '../../app/utils/sessionCsv'
+import { isLegalBet } from '../../app/utils/legalBets'
+import { lineBetHotspots } from '../../app/utils/matLineBets'
 import { simulateSpin } from '../../app/engine/physics'
 import { mulberry32 } from '../../app/engine/prng'
 import { cryptoSeed128 } from '../../app/utils/seed'
@@ -39,6 +41,37 @@ describe('stored bets must be real bets', () => {
     ]) expect(parseSession(blob({ bets }))).toBeNull()
   })
 
+  it('rejects bets with the right count but no place on the layout', () => {
+    for (const bets of [
+      [{ type: 'split', numbers: [1, 3], stakeCents: 100 }], // not neighbours
+      [{ type: 'firstFive', numbers: [1, 2, 3, 4, 5], stakeCents: 100 }],
+      [{ type: 'street', numbers: [1, 2, 4], stakeCents: 100 }],
+      [{ type: 'corner', numbers: [1, 2, 3, 4], stakeCents: 100 }],
+      [{ type: 'column', numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], stakeCents: 100 }],
+      [{ type: 'dozen', numbers: [1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34], stakeCents: 100 }]
+    ]) expect(parseSession(blob({ bets })), JSON.stringify(bets[0])).toBeNull()
+    expect(isLegalBet('split', [1, 3], 'double')).toBe(false)
+    expect(isLegalBet('split', [1, 2], 'double')).toBe(true)
+    expect(isLegalBet('corner', [7, 8, 10, 11], 'single')).toBe(true)
+    // The double-zero bets exist on the double-zero layout only.
+    expect(isLegalBet('firstFive', [0, '00', 1, 2, 3], 'double')).toBe(true)
+    expect(isLegalBet('firstFive', [0, '00', 1, 2, 3], 'single')).toBe(false)
+    expect(isLegalBet('straight', ['00'], 'single')).toBe(false)
+    expect(parseSession(blob({ variant: 'single', bets: [{ type: 'straight', numbers: ['00'], stakeCents: 100 }] }))).toBeNull()
+  })
+
+  it('accepts every position the mat offers', () => {
+    for (const variant of ['single', 'double'] as const) {
+      for (const h of lineBetHotspots(variant)) expect(isLegalBet(h.type, h.numbers, variant), `${h.type} ${h.numbers}`).toBe(true)
+    }
+  })
+
+  it('a stake too large to pay out exactly is refused', () => {
+    expect(parseSession(blob({ bets: [{ type: 'straight', numbers: [7], stakeCents: Number.MAX_SAFE_INTEGER }] }))).toBeNull()
+    expect(parseSession(blob({ bankrollCents: Number.MAX_SAFE_INTEGER }))).toBeNull()
+    expect(Number.isSafeInteger(1e13 * 36)).toBe(true) // the ceiling leaves room for the biggest payout
+  })
+
   it('a well-formed bet still settles to a finite, whole number of cents', () => {
     const parsed = parseBetKey('corner:7,8,10,11')!
     const s = settleBet({ ...parsed, stakeCents: 500 }, 8, { variant: 'double', evenMoney: 'none' })
@@ -50,7 +83,8 @@ describe('stored numbers cannot poison the arithmetic', () => {
   it('rejects bankrolls and stats that are not safe whole cents', () => {
     for (const over of [
       { bankrollCents: 1e300 }, { bankrollCents: -1 }, { bankrollCents: 0.5 }, { bankrollCents: '100' }, { bankrollCents: null },
-      { sessionStats: { ...base.sessionStats, netCents: 1e300 } }, { sessionStats: { ...base.sessionStats, spins: -1 } },
+      { sessionStats: { ...base.sessionStats, netCents: 1e300 } }, { sessionStats: { ...base.sessionStats, netCents: 0.5 } },
+      { spinHistory: [{ pocket: 7, netCents: 0.5 }] }, { spinHistory: [{ pocket: 7, netCents: -1e300 }] }, { sessionStats: { ...base.sessionStats, spins: -1 } },
       { variant: 'triple' }, { evenMoney: 'free_money' }, { version: 2 }
     ]) expect(parseSession(blob(over)), JSON.stringify(over)).toBeNull()
   })
@@ -70,6 +104,20 @@ describe('stored numbers cannot poison the arithmetic', () => {
       const { pocket } = simulateSpin(r, 'double', s.wheelCondition)
       expect(pocket === '00' || (Number.isInteger(pocket) && pocket >= 0 && pocket <= 36)).toBe(true)
     }
+  })
+
+  it('discards a bankroll history that is not whole, non-negative cents', () => {
+    for (const bankrollHistory of [[100, 0.5], [100, -1], [100, 1e300], ['100']]) {
+      expect(parseSession(blob({ bankrollHistory }))!.bankrollHistory, JSON.stringify(bankrollHistory)).toEqual([])
+    }
+  })
+
+  it('recovers the original buy-in from a long legacy history before trimming it', () => {
+    const history = [20_000, ...Array.from({ length: 200 }, (_, i) => 30_000 + i)]
+    const { buyInCents: _b, ...legacy } = base
+    const s = parseSession(JSON.stringify({ ...legacy, bankrollHistory: history }))!
+    expect(s.buyInCents).toBe(20_000)
+    expect(s.bankrollHistory.length).toBe(60)
   })
 
   it('reads back no more than the app would have written', () => {

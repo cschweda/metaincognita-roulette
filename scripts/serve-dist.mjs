@@ -1,6 +1,6 @@
-// Serves the generated site the way the host does: static files, the
-// single-page fallback, and the headers from dist/_headers (including the
-// Content-Security-Policy). Used by `pnpm preview` and by the browser tests,
+// Serves the generated site the way the host does: static files, a 404 for
+// anything else, and the same response headers (the generated _headers file,
+// with the Content-Security-Policy, plus those in netlify.toml). Used by `pnpm preview` and by the browser tests,
 // so they exercise the policy that is actually published.
 import { createServer } from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'
@@ -15,13 +15,13 @@ const TYPES = {
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.ico': 'image/x-icon'
 }
 
-// The site-wide (`/*`) rules of dist/_headers.
+// The site-wide (`/*`) headers the host sends: the generated _headers file
+// (cache rules and the Content-Security-Policy) plus those set in netlify.toml.
 function siteHeaders() {
   const out = {}
-  const text = existsSync(join(DIST, '_headers')) ? readFileSync(join(DIST, '_headers'), 'utf8') : ''
   let applies = false
-  for (const line of text.split('\n')) {
-    if (line.trim() === '') continue
+  for (const line of readFileSync(join(DIST, '_headers'), 'utf8').split('\n')) {
+    if (line.trim() === '' || line.startsWith('#')) continue
     if (!/^\s/.test(line)) {
       applies = line.trim() === '/*'
       continue
@@ -29,7 +29,16 @@ function siteHeaders() {
     const i = line.indexOf(':')
     if (applies && i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim()
   }
+  const toml = readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8')
+  const values = toml.slice(toml.indexOf('[headers.values]'))
+  for (const m of values.matchAll(/^\s*([A-Za-z-]+)\s*=\s*"(.*)"\s*$/gm)) out[m[1]] = m[2]
   return out
+}
+
+const HEADERS = siteHeaders()
+// Never serve the site without its policy: that would be testing something that is not published.
+if (!HEADERS['Content-Security-Policy']) {
+  throw new Error('serve-dist: no Content-Security-Policy in the generated _headers — run `pnpm generate` first')
 }
 
 function resolve(urlPath) {
@@ -45,13 +54,11 @@ createServer((req, res) => {
   try {
     file = resolve(new URL(req.url, 'http://x').pathname)
   } catch {
-    // malformed URL — falls through to the app shell
+    // malformed URL — treated as not found
   }
-  file ??= join(DIST, 'index.html') // single-page fallback
-  res.writeHead(200, {
-    'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-    'x-content-type-options': 'nosniff',
-    ...siteHeaders()
-  })
+  // Like the host: a path that is not a file or a generated route is a 404.
+  const status = file ? 200 : 404
+  file ??= join(DIST, '404.html')
+  res.writeHead(status, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', ...HEADERS })
   res.end(readFileSync(file))
 }).listen(PORT, HOST, () => console.log(`${DIST} served at http://${HOST}:${PORT}/`))
