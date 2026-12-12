@@ -66,7 +66,7 @@ describe('stored bets must be real bets', () => {
     }
   })
 
-  it('a stake too large to pay out exactly is refused', () => {
+  it('stakes and bankrolls above the ceiling are refused, and the ceiling itself pays out exactly', () => {
     expect(parseSession(blob({ bets: [{ type: 'straight', numbers: [7], stakeCents: Number.MAX_SAFE_INTEGER }] }))).toBeNull()
     expect(parseSession(blob({ bankrollCents: Number.MAX_SAFE_INTEGER }))).toBeNull()
     // The largest stake that is accepted still pays out exactly.
@@ -170,6 +170,18 @@ describe('the spin log is rebuilt from known fields before it is used or exporte
       expect(line).toMatch(/^\d+,(spin|rebuy),(\d{1,2})?,(red|black|green)?,\d+,\d+,-?\d+,\d+,(true|biased)?$/)
     }
     expect(csv).not.toMatch(/[=@"]|evil/)
+  })
+
+  it('rows saved with the session are merged by their number, not by how they look', () => {
+    const same = row() // three spins can produce three identical rows
+    const merged = (logSeq: number, logTail: unknown[], seq: number, rows: unknown[]) =>
+      parseSession(blob({ logSeq, logTail }), JSON.stringify({ seq, rows }))!.sessionLog.length
+    expect(merged(3, [same], 2, [same, same])).toBe(3) // the log write never happened: the row is added
+    expect(merged(3, [same], 3, [same, same, same])).toBe(3) // it did happen: nothing is added twice
+    expect(merged(3, [same, same], 2, [same, same])).toBe(3) // one of the two was already there
+    expect(merged(3, [same, same, same], 0, [])).toBe(3) // the log is empty: everything comes from the session
+    // A log from before the counter existed is numbered by its length.
+    expect(parseSession(blob({ logSeq: 3, logTail: [same] }), JSON.stringify([same, same]))!.sessionLog.length).toBe(3)
   })
 
   it('round-trips what the app itself writes', () => {

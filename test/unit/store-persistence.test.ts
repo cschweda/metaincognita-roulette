@@ -24,7 +24,7 @@ const sample: RouletteSession = {
 describe('session persistence (versioned)', () => {
   it('round-trips a valid session', () => {
     const restored = parseSession(serializeSession(sample))
-    expect(restored).toEqual(sample)
+    expect(restored).toEqual({ ...sample, logSeq: sample.sessionLog.length })
   })
   it('rejects a wrong-version blob', () => {
     expect(parseSession(JSON.stringify({ ...sample, version: 99 }))).toBeNull()

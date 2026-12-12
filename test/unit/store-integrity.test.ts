@@ -13,6 +13,8 @@ const mem = new Map<string, string>()
 }
 
 const KEY = rouletteConfig.storage.sessionKey
+/** The rows of the stored spin log (kept as `{ seq, rows }`). */
+const storedRows = () => JSON.parse(mem.get(rouletteConfig.storage.logKey)!).rows
 
 /** Simulate a page reload: a brand-new store restored from storage. */
 function reload() {
@@ -197,7 +199,7 @@ describe('the spin log is stored apart from the session', () => {
     s.placeBet({ type: 'red', numbers: [] }, 100)
     s.commitSpin(s.computeSpin())
     const logBefore = mem.get(LOG_KEY)
-    expect(JSON.parse(logBefore!).length).toBe(1)
+    expect(JSON.parse(logBefore!).rows.length).toBe(1)
     expect('sessionLog' in JSON.parse(mem.get(KEY)!)).toBe(false)
 
     mem.set(LOG_KEY, 'sentinel') // any write to the log key would replace this
@@ -217,21 +219,21 @@ describe('the spin log is stored apart from the session', () => {
     expect(r.sessionLog.map(e => e.event)).toEqual(['spin', 'rebuy'])
     r.placeBet({ type: 'red', numbers: [] }, 100)
     r.commitSpin(r.computeSpin())
-    expect(JSON.parse(mem.get(LOG_KEY)!).length).toBe(3)
+    expect(storedRows().length).toBe(3)
   })
 
   it('migrates a session saved with the log inside the blob', () => {
     const s = seat()
     s.placeBet({ type: 'red', numbers: [] }, 100)
     s.commitSpin(s.computeSpin())
-    const legacy = { ...JSON.parse(mem.get(KEY)!), sessionLog: JSON.parse(mem.get(LOG_KEY)!) }
+    const legacy = { ...JSON.parse(mem.get(KEY)!), sessionLog: storedRows() }
     mem.set(KEY, JSON.stringify(legacy))
     mem.delete(LOG_KEY)
 
     const r = reload()
     expect(r.sessionLog.length).toBe(1)
     r.setSpinSpeed('quick') // any save moves the log to its own key
-    expect(JSON.parse(mem.get(LOG_KEY)!).length).toBe(1)
+    expect(storedRows().length).toBe(1)
     expect('sessionLog' in JSON.parse(mem.get(KEY)!)).toBe(false)
   })
 
@@ -240,7 +242,7 @@ describe('the spin log is stored apart from the session', () => {
     s.placeBet({ type: 'red', numbers: [] }, 100)
     s.commitSpin(s.computeSpin())
     seat()
-    expect(JSON.parse(mem.get(LOG_KEY)!)).toEqual([])
+    expect(storedRows()).toEqual([])
     useRouletteStore().clearSession()
     expect(mem.has(LOG_KEY)).toBe(false)
     expect(mem.has(KEY)).toBe(false)
@@ -254,12 +256,12 @@ describe('a damaged log cannot block startup or be lost silently', () => {
     const s = seat()
     s.placeBet({ type: 'red', numbers: [] }, 100)
     s.commitSpin(s.computeSpin())
-    const good = JSON.parse(mem.get(LOG_KEY)!)
+    const good = storedRows()
     mem.set(LOG_KEY, JSON.stringify([null, 'junk', { pocket: 99 }, ...good]))
     const r = reload()
     expect(r.sessionLog).toEqual(good)
     r.setSpinSpeed('quick')
-    expect(JSON.parse(mem.get(LOG_KEY)!)).toEqual(good)
+    expect(storedRows()).toEqual(good)
   })
 
   it('an unreadable log key is replaced, not left behind', () => {
@@ -271,27 +273,33 @@ describe('a damaged log cannot block startup or be lost silently', () => {
     expect(r.sessionStats.spins).toBe(1) // the session itself survives a bad log
     expect(r.sessionLog).toEqual([])
     r.setSpinSpeed('quick')
-    expect(JSON.parse(mem.get(LOG_KEY)!)).toEqual([])
+    expect(storedRows()).toEqual([])
   })
 
-  it('a failed log write neither duplicates the spin nor loses its row', () => {
-    const s = seat()
-    s.placeBet({ type: 'red', numbers: [] }, 100)
+  /** Run `fn` with storage writes failing for whichever keys `fails` says. */
+  function withFailingWrites(fails: (key: string) => boolean, fn: () => void): string[] {
     const order: string[] = []
     const real = (globalThis as unknown as { localStorage: { setItem: (k: string, v: string) => void } }).localStorage
     const setItem = real.setItem
     real.setItem = (k, v) => {
       order.push(k)
-      if (k === LOG_KEY) throw new Error('quota')
+      if (fails(k)) throw new Error('quota')
       setItem(k, v)
     }
     try {
-      s.commitSpin(s.computeSpin())
+      fn()
     } finally {
       real.setItem = setItem
     }
-    // Session first, then the log (which fails), then the session again carrying the row.
-    expect(order.slice(-3)).toEqual([KEY, LOG_KEY, KEY])
+    return order
+  }
+
+  it('a failed log write neither duplicates the spin nor loses its row', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    const order = withFailingWrites(k => k === LOG_KEY, () => s.commitSpin(s.computeSpin()))
+    // The session is written first, already carrying the new row; then the log, which fails.
+    expect(order.slice(-2)).toEqual([KEY, LOG_KEY])
     expect(s.storageWarning).toBe(true)
     expect(s.sessionSaved).toBe(true) // the session can still be resumed
     expect(JSON.parse(mem.get(KEY)!).logTail.length).toBe(1)
@@ -300,9 +308,50 @@ describe('a damaged log cannot block startup or be lost silently', () => {
     expect(r.sessionStats.spins).toBe(1) // not settled a second time
     expect(r.sessionLog.length).toBe(1) // and its row is back
     r.setSpinSpeed('quick') // storage works again: the log is written and the blob slims down
-    expect(JSON.parse(mem.get(LOG_KEY)!).length).toBe(1)
+    expect(storedRows().length).toBe(1)
     expect('logTail' in JSON.parse(mem.get(KEY)!)).toBe(false)
     expect(reload().sessionLog.length).toBe(1) // recovered once, not appended again
+  })
+
+  it('a save interrupted after the log was written does not double the row', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    // Second spin: session (with the row) and log both land; the tidy-up write of the session does not.
+    let logWritten = false
+    const order = withFailingWrites((k) => {
+      if (k === LOG_KEY) logWritten = true
+      return k === KEY && logWritten
+    }, () => s.commitSpin(s.computeSpin()))
+    expect(order.slice(-3)).toEqual([KEY, LOG_KEY, KEY])
+    expect(JSON.parse(mem.get(KEY)!).logTail.length).toBe(1) // still carrying a row the log already has
+    expect(storedRows().length).toBe(2)
+    const r = reload()
+    expect(r.sessionLog.length).toBe(2)
+    expect(r.sessionStats.spins).toBe(2)
+  })
+
+  it('when even the session will not fit with its rows, the session is saved without them', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    // Any write that carries log rows is too big; the bare session still fits.
+    withFailingWrites(k => k === LOG_KEY, () => {
+      const real = (globalThis as unknown as { localStorage: { setItem: (k: string, v: string) => void } }).localStorage
+      const inner = real.setItem
+      real.setItem = (k, v) => {
+        if (k === KEY && v.includes('"logTail"')) throw new Error('quota')
+        inner(k, v)
+      }
+      try {
+        s.commitSpin(s.computeSpin())
+      } finally {
+        real.setItem = inner
+      }
+    })
+    expect(s.sessionSaved).toBe(true)
+    expect(s.storageWarning).toBe(true)
+    expect(reload().sessionStats.spins).toBe(1) // the bankroll and stats survive
   })
 
   it('rows keep riding in the session while the log stays unwritable', () => {

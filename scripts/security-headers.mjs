@@ -16,6 +16,9 @@ function htmlFiles(dir) {
   })
 }
 
+// `type` values the policy applies to: modules, import maps and every JavaScript MIME type.
+const EXECUTABLE = /^(module|importmap|(text|application)\/(x-)?(java|ecma)script|text\/javascript1\.[0-5]|text\/(jscript|livescript))$/i
+
 const files = htmlFiles(DIST)
 if (files.length === 0) throw new Error('security-headers: no HTML found in the output directory — run `nuxt generate` first')
 
@@ -28,7 +31,7 @@ for (const file of files) {
     if (/\bsrc\s*=/.test(attrs) || body === '') continue
     const type = /\btype\s*=\s*["']?([^"'\s>]+)/.exec(attrs)?.[1]
     // Import maps are governed by script-src too; JSON data blocks are not.
-    if (type && !/^(module|importmap|(text|application)\/(x-)?(java|ecma)script)$/i.test(type)) continue
+    if (type && !EXECUTABLE.test(type)) continue
     hashes.add(`'sha256-${createHash('sha256').update(body).digest('base64')}'`)
   }
 }

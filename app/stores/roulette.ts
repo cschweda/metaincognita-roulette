@@ -57,10 +57,10 @@ export const useRouletteStore = defineStore('roulette', {
     storageWarning: false,
     /** The spin log has changed since it was last written to storage. */
     logDirty: true,
-    /** Log rows added since the log was last written — what a failed write must not lose. */
+    /** Log rows not yet in the stored log: they are saved with the session until they are. */
     unsavedLogRows: 0,
-    /** True while those rows are riding along in the stored session blob. */
-    tailStored: false,
+    /** Rows ever added to the log — the counter that makes recovery exact. */
+    logSeq: 0,
     /** Whether the session itself is in storage — what "resume" depends on. */
     sessionSaved: false,
     flash: null as { id: number, text: string, tone: FlashTone } | null,
@@ -115,36 +115,35 @@ export const useRouletteStore = defineStore('roulette', {
     saveToLocalStorage() {
       if (typeof localStorage === 'undefined') return
       const { sessionKey, logKey } = rouletteConfig.storage
-      const tail = () => this.sessionLog.slice(this.sessionLog.length - this.unsavedLogRows)
+      const session = { ...this.snapshot(), logSeq: this.logSeq }
+      const pending = this.unsavedLogRows > 0 ? this.sessionLog.slice(-this.unsavedLogRows) : []
       let sessionOk = false
       try {
-        // The session goes first: a log row without its session would be
-        // settled, and logged, a second time. While an earlier log write is
-        // still owed, its rows stay in the blob.
-        localStorage.setItem(sessionKey, serializeSession(this.snapshot(), false, this.tailStored ? tail() : []))
+        // The session goes first, carrying any log rows the log does not have
+        // yet: a settled spin is never in storage without its row, and a row
+        // is never there without its session (which would settle it twice).
+        localStorage.setItem(sessionKey, serializeSession(session, false, pending))
         sessionOk = true
         // The log is the bulk of a long session and changes only on a spin or
         // re-buy, so it is written only then — not on every chip.
         if (this.logDirty) {
-          localStorage.setItem(logKey, serializeLog(this.sessionLog))
+          localStorage.setItem(logKey, serializeLog(this.sessionLog, this.logSeq))
           this.logDirty = false
           this.unsavedLogRows = 0
-          if (this.tailStored) {
-            localStorage.setItem(sessionKey, serializeSession(this.snapshot()))
-            this.tailStored = false
-          }
+          // The rows are in the log now; slim the session back down.
+          if (pending.length > 0) localStorage.setItem(sessionKey, serializeSession(session))
         }
         this.storageWarning = false
       } catch {
         this.storageWarning = true
-        // The log could not be written. Keep its new rows in the (small)
-        // session blob so a reload still has them.
-        if (sessionOk && this.unsavedLogRows > 0 && !this.tailStored) {
+        if (!sessionOk && pending.length > 0) {
+          // Not even the session fitted with its rows. Save it without them
+          // rather than not at all: losing a history row beats losing the bankroll.
           try {
-            localStorage.setItem(sessionKey, serializeSession(this.snapshot(), false, tail()))
-            this.tailStored = true
+            localStorage.setItem(sessionKey, serializeSession(session))
+            sessionOk = true
           } catch {
-            // Nothing more can be stored; the warning is already showing.
+            // Storage is full; the warning is already showing.
           }
         }
       }
@@ -162,10 +161,11 @@ export const useRouletteStore = defineStore('roulette', {
         return false
       }
       // Write the log back on the next save only if what is stored differs from
-      // what was read: an old in-blob log, a damaged one, or recovered rows.
-      this.logDirty = serializeLog(session.sessionLog) !== storedLog
-      this.unsavedLogRows = session.logTail?.length ?? 0
-      this.tailStored = this.unsavedLogRows > 0
+      // what was read (an old in-blob log, a damaged one, recovered rows). Until
+      // that write succeeds the whole log stays with the session.
+      this.logSeq = session.logSeq ?? session.sessionLog.length
+      this.logDirty = serializeLog(session.sessionLog, this.logSeq) !== storedLog
+      this.unsavedLogRows = this.logDirty ? session.sessionLog.length : 0
       this.sessionSaved = true
       this.$patch(Object.fromEntries(SESSION_FIELDS.map(k => [k, session[k]])))
       this.newGame()
@@ -244,6 +244,7 @@ export const useRouletteStore = defineStore('roulette', {
       this.sessionLog.push(entry)
       this.logDirty = true
       this.unsavedLogRows = Math.min(this.unsavedLogRows + 1, LOG_LIMIT)
+      this.logSeq += 1
       this.sessionLog = this.sessionLog.slice(-LOG_LIMIT)
     },
     /** Why a bet can't be placed right now, as a message for the player — or null if it can. */

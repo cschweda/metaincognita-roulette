@@ -67,11 +67,11 @@ export interface RouletteSession {
   sessionLog: SpinLogEntry[]
   spinSpeed: SpinSpeed
   /**
-   * Log rows that could not be written to the log's own key (storage was
-   * full). They ride along in the session blob until the log is written, so a
-   * reload does not lose them. After parsing: the rows that were recovered.
+   * How many rows have ever been added to the log. The stored log carries the
+   * same counter, which is how a reload tells whether rows saved with the
+   * session (see serializeSession) are already in the log or still owed to it.
    */
-  logTail?: SpinLogEntry[]
+  logSeq?: number
 }
 
 /** Every persisted field except `version` — the single list snapshot and restore share. */
@@ -87,14 +87,18 @@ export const SESSION_FIELDS = [
  * stored under its own key (see serializeLog) instead of being rewritten on
  * every chip.
  */
-export function serializeSession(s: RouletteSession, includeLog = false, logTail: SpinLogEntry[] = []): string {
+export function serializeSession(s: RouletteSession, includeLog = false, pending: SpinLogEntry[] = []): string {
   if (includeLog) return JSON.stringify(s)
-  const { sessionLog: _log, logTail: _tail, ...rest } = s
-  return JSON.stringify(logTail.length > 0 ? { ...rest, logTail } : rest)
+  const { sessionLog: _log, ...rest } = s
+  // `logTail`: the newest log rows, saved with the session until the log
+  // itself has been written — so no moment exists when a settled spin is in
+  // storage without its row.
+  return JSON.stringify(pending.length > 0 ? { ...rest, logTail: pending } : rest)
 }
 
-export function serializeLog(log: SpinLogEntry[]): string {
-  return JSON.stringify(log)
+/** The log with its row counter: `seq` is the number of the last row in `rows`. */
+export function serializeLog(log: SpinLogEntry[], seq: number = log.length): string {
+  return JSON.stringify({ seq, rows: log })
 }
 
 /**
@@ -128,11 +132,22 @@ function cleanLog(rows: unknown[]): SpinLogEntry[] {
   return rows.slice(-LOG_LIMIT).map(cleanLogEntry).filter((r): r is SpinLogEntry => r !== null)
 }
 
-function parseLog(raw: string | null | undefined): SpinLogEntry[] | null {
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+
+/** Reads the stored log: `{ seq, rows }`, or a bare array from before the counter existed. */
+function parseLog(raw: string | null | undefined): { rows: SpinLogEntry[], seq: number } | null {
   if (!raw) return null
   try {
     const data: unknown = JSON.parse(raw)
-    return Array.isArray(data) ? cleanLog(data) : null
+    if (Array.isArray(data)) {
+      const rows = cleanLog(data)
+      return { rows, seq: rows.length }
+    }
+    if (typeof data !== 'object' || data === null) return null
+    const d = data as Record<string, unknown>
+    if (!Array.isArray(d.rows)) return null
+    const rows = cleanLog(d.rows)
+    return { rows, seq: isCount(d.seq) ? Math.max(d.seq, rows.length) : rows.length }
   } catch {
     return null
   }
@@ -210,15 +225,20 @@ export function parseSession(raw: string, rawLog?: string | null): RouletteSessi
   const session = data as RouletteSession
   if (!Array.isArray(session.bankrollHistory) || !session.bankrollHistory.every(isCents)) session.bankrollHistory = []
   session.wheelCondition = cleanWheelCondition(session.wheelCondition)
-  session.sessionLog = parseLog(rawLog) ?? (Array.isArray(session.sessionLog) ? cleanLog(session.sessionLog) : [])
-  // Rows the last save could not get into the log: put them back, unless the
-  // log already ends with them (the save was interrupted after writing it).
-  const tail = Array.isArray(session.logTail) ? cleanLog(session.logTail) : []
-  const end = session.sessionLog.slice(-tail.length)
-  const recovered = tail.length > 0 && JSON.stringify(end) !== JSON.stringify(tail) ? tail : []
-  session.sessionLog = [...session.sessionLog, ...recovered].slice(-LOG_LIMIT)
-  if (recovered.length > 0) session.logTail = recovered
-  else delete session.logTail
+  // The log comes from its own key; sessions saved before the split carry it
+  // inside the blob.
+  const stored = parseLog(rawLog)
+  const base = stored?.rows ?? (Array.isArray(session.sessionLog) ? cleanLog(session.sessionLog) : [])
+  const baseSeq = stored?.seq ?? base.length
+  // Rows saved with the session are numbered up to the session's counter. Any
+  // of them the log already holds are dropped from the log side, so each row
+  // appears once whether or not the log write got through.
+  const tail = Array.isArray(d.logTail) ? cleanLog(d.logTail) : []
+  const seq = isCount(d.logSeq) ? Math.max(d.logSeq, tail.length) : baseSeq + tail.length
+  const overlap = Math.min(base.length, Math.max(0, baseSeq - (seq - tail.length)))
+  session.sessionLog = [...base.slice(0, base.length - overlap), ...tail].slice(-LOG_LIMIT)
+  session.logSeq = Math.max(seq, baseSeq)
+  delete (session as { logTail?: unknown }).logTail
   // Nothing read back may be larger than the app would have written.
   session.playerName = session.playerName.slice(0, NAME_LIMIT)
   session.spinHistory = session.spinHistory.slice(0, HISTORY_LIMIT)
