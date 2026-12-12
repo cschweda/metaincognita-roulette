@@ -185,3 +185,61 @@ describe('biased-wheel spins are marked in the log', () => {
     expect(s.sessionLog.map(e => e.biased ?? false)).toEqual([false, true])
   })
 })
+
+describe('the spin log is stored apart from the session', () => {
+  const LOG_KEY = rouletteConfig.storage.logKey
+
+  it('placing chips rewrites the small session blob, not the log', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    const logBefore = mem.get(LOG_KEY)
+    expect(JSON.parse(logBefore!).length).toBe(1)
+    expect('sessionLog' in JSON.parse(mem.get(KEY)!)).toBe(false)
+
+    mem.set(LOG_KEY, 'sentinel') // any write to the log key would replace this
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.placeBet({ type: 'black', numbers: [] }, 100)
+    s.clearBets()
+    expect(mem.get(LOG_KEY)).toBe('sentinel')
+    expect(JSON.parse(mem.get(KEY)!).bets).toEqual([])
+  })
+
+  it('the log survives a reload and keeps growing', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    s.rebuy(5_000)
+    const r = reload()
+    expect(r.sessionLog.map(e => e.event)).toEqual(['spin', 'rebuy'])
+    r.placeBet({ type: 'red', numbers: [] }, 100)
+    r.commitSpin(r.computeSpin())
+    expect(JSON.parse(mem.get(LOG_KEY)!).length).toBe(3)
+  })
+
+  it('migrates a session saved with the log inside the blob', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    const legacy = { ...JSON.parse(mem.get(KEY)!), sessionLog: JSON.parse(mem.get(LOG_KEY)!) }
+    mem.set(KEY, JSON.stringify(legacy))
+    mem.delete(LOG_KEY)
+
+    const r = reload()
+    expect(r.sessionLog.length).toBe(1)
+    r.setSpinSpeed('quick') // any save moves the log to its own key
+    expect(JSON.parse(mem.get(LOG_KEY)!).length).toBe(1)
+    expect('sessionLog' in JSON.parse(mem.get(KEY)!)).toBe(false)
+  })
+
+  it('a new or discarded session leaves no old log behind', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    seat()
+    expect(JSON.parse(mem.get(LOG_KEY)!)).toEqual([])
+    useRouletteStore().clearSession()
+    expect(mem.has(LOG_KEY)).toBe(false)
+    expect(mem.has(KEY)).toBe(false)
+  })
+})

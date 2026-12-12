@@ -1,5 +1,5 @@
 import type { Pocket } from './wheel'
-import { type Rng, mulberry32 } from './prng'
+import { type Rng, type Seed128, rngFrom } from './prng'
 import { type Bet, type Rules, settleBet } from './bets'
 import { simulateTrajectory, type SpinTrajectory, type WheelCondition } from './physics'
 
@@ -37,12 +37,12 @@ export function settleRound(bets: Bet[], pocket: Pocket, rules: Rules): RoundRes
   return { pocket, perBet, totalStakeCents, totalReturnCents, netCents: totalReturnCents - totalStakeCents }
 }
 
-// One continuous seeded stream per game session (live: crypto-seeded; tests: fixed).
+// One continuous seeded stream per game session (live: 128 bits from crypto; tests: a fixed number).
 // Re-seeding per spin (the prototype bug) must never recur.
 export class RouletteGame {
   private rng: Rng
-  constructor(private rules: Rules, seed: number, private cond: WheelCondition = {}) {
-    this.rng = mulberry32(seed)
+  constructor(private rules: Rules, seed: number | Seed128, private cond: WheelCondition = {}) {
+    this.rng = rngFrom(seed)
   }
 
   playRound(bets: Bet[]): RoundResult {

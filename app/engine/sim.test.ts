@@ -14,6 +14,10 @@ describe('§2.4 fairness proof — the wheel is uniform', () => {
     const chi = chiSquare(runFrequencies('double', SPINS, 0xbada55))
     expect(chi).toBeLessThan(71)
   })
+  it('and stays uniform on the 128-bit stream live tables use', () => {
+    expect(chiSquare(runFrequencies('single', SPINS, [1, 2, 3, 4]))).toBeLessThan(70)
+    expect(chiSquare(runFrequencies('double', SPINS, [5, 6, 7, 8]))).toBeLessThan(71)
+  })
 })
 
 // Average the empirical edge over several seeds so the gate reflects convergence to

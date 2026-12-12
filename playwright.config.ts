@@ -9,11 +9,12 @@ export default defineConfig({
   reporter: 'list',
   use: { baseURL: 'http://localhost:3100', reducedMotion: 'reduce', trace: 'on-first-retry' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Test what ships: the statically generated site, not the dev server.
   webServer: {
-    command: 'pnpm dev',
+    command: 'pnpm generate && pnpm preview',
     env: { PORT: '3100' },
     url: 'http://localhost:3100',
     reuseExistingServer: !process.env.CI,
-    timeout: 120_000
+    timeout: 240_000
   }
 })

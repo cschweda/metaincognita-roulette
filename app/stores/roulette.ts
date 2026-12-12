@@ -5,10 +5,10 @@ import type { Variant, Pocket } from '../engine/wheel'
 import { betKey, type BetType, type EvenMoneyRule, type Bet, type Rules } from '../engine/bets'
 import { RouletteGame, settleRound, type RoundResult } from '../engine/round'
 import type { WheelCondition } from '../engine/physics'
-import { cryptoSeed } from '../utils/seed'
+import { cryptoSeed128 } from '../utils/seed'
 import { formatCents } from '../utils/format'
 import {
-  SESSION_VERSION, SESSION_FIELDS, serializeSession, parseSession,
+  SESSION_VERSION, SESSION_FIELDS, serializeSession, serializeLog, parseSession,
   type RouletteSession, type SpinRecord, type SessionStats, type SpinLogEntry, type SpinSpeed
 } from './sessionState'
 
@@ -58,6 +58,8 @@ export const useRouletteStore = defineStore('roulette', {
     sessionLog: [] as SpinLogEntry[],
     lastRoundBets: [] as Bet[],
     storageWarning: false,
+    /** The spin log has changed since it was last written to storage. */
+    logDirty: true,
     flash: null as { id: number, text: string, tone: FlashTone } | null,
     game: null as RouletteGame | null,
     revealPocket: null as Pocket | null,
@@ -84,7 +86,7 @@ export const useRouletteStore = defineStore('roulette', {
   },
   actions: {
     newGame(seed?: number) {
-      this.game = markRaw(new RouletteGame(this.rules, seed ?? cryptoSeed(), this.wheelCondition))
+      this.game = markRaw(new RouletteGame(this.rules, seed ?? cryptoSeed128(), this.wheelCondition))
     },
     initializeGame(args: InitArgs, seed?: number) {
       const preset = rouletteConfig.presets.find(p => p.id === args.presetId) ?? rouletteConfig.presets[0]!
@@ -110,6 +112,12 @@ export const useRouletteStore = defineStore('roulette', {
     saveToLocalStorage() {
       if (typeof localStorage === 'undefined') return
       try {
+        // The log is the bulk of a long session and changes only on a spin or
+        // re-buy, so it is written only then — not on every chip.
+        if (this.logDirty) {
+          localStorage.setItem(rouletteConfig.storage.logKey, serializeLog(this.sessionLog))
+          this.logDirty = false
+        }
         localStorage.setItem(rouletteConfig.storage.sessionKey, serializeSession(this.snapshot()))
         this.storageWarning = false
       } catch {
@@ -120,11 +128,15 @@ export const useRouletteStore = defineStore('roulette', {
       if (typeof localStorage === 'undefined') return false
       const raw = localStorage.getItem(rouletteConfig.storage.sessionKey)
       if (!raw) return false
-      const session = parseSession(raw)
+      const storedLog = localStorage.getItem(rouletteConfig.storage.logKey)
+      const session = parseSession(raw, storedLog)
       if (!session) {
         localStorage.removeItem(rouletteConfig.storage.sessionKey)
+        localStorage.removeItem(rouletteConfig.storage.logKey)
         return false
       }
+      // A session saved before the log had its own key: move it there on the next save.
+      this.logDirty = storedLog === null
       this.$patch(Object.fromEntries(SESSION_FIELDS.map(k => [k, session[k]])))
       this.newGame()
       this.phase = 'betting'
@@ -142,7 +154,10 @@ export const useRouletteStore = defineStore('roulette', {
       this.saveToLocalStorage()
     },
     clearSession() {
-      if (typeof localStorage !== 'undefined') localStorage.removeItem(rouletteConfig.storage.sessionKey)
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(rouletteConfig.storage.sessionKey)
+        localStorage.removeItem(rouletteConfig.storage.logKey)
+      }
       this.$reset()
     },
     /**
@@ -197,6 +212,7 @@ export const useRouletteStore = defineStore('roulette', {
     },
     pushLog(entry: SpinLogEntry) {
       this.sessionLog.push(entry)
+      this.logDirty = true
       this.sessionLog = this.sessionLog.slice(-LOG_LIMIT)
     },
     /** Why a bet can't be placed right now, as a message for the player — or null if it can. */

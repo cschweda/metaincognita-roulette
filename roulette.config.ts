@@ -23,6 +23,8 @@ export interface StakeTier {
 export const rouletteConfig = {
   storage: {
     sessionKey: 'roulette-session-v1',
+    /** The spin log, kept apart so placing a chip doesn't rewrite 500 rows. */
+    logKey: 'roulette-session-log-v1',
     statsKey: 'roulette-training-v1'
   },
   /** Pay table mirrors app/engine/bets.ts (single source of truth). */
