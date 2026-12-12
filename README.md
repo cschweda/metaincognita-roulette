@@ -94,7 +94,7 @@ The trainer is a static site with no server, no accounts, no cookies and no real
 Each audit below is a **red team / blue team** pass: red attacks the live site, the built output, the stored data, the dependencies and the repository; blue fixes what was found and adds a test that fails if it comes back. Audits are listed newest first; the newest is open and older ones are collapsed.
 
 <details open>
-<summary><strong>2026-12-12 — full red/blue audit</strong> · 13 findings: 12 fixed, 1 open (two repository settings) · production dependencies: 0 known advisories</summary>
+<summary><strong>2026-12-12 — full red/blue audit</strong> · 13 findings, all fixed · production dependencies: 0 known advisories</summary>
 
 **Scope.** The live site (`roulette.metaincognita.com`) and its response headers, the generated build, every route in a real browser, stored-data handling, the random number generator, the CSV export, the dependency tree, the CI workflow, the repository and its history.
 
@@ -114,7 +114,7 @@ Each audit below is a **red team / blue team** pass: red attacks the live site, 
 | 10 | Low | `nitro.json` (framework and server versions) was published at the site root. | Removed from the published output at build time. | Fixed |
 | 11 | Low | The CI workflow ran with the default token permissions and left credentials in the checkout. | The workflow token is read-only and credentials are not persisted. | Fixed |
 | 12 | Info | No `Permissions-Policy` or `Cross-Origin-Opener-Policy`; HSTS was one year without `includeSubDomains`. | Added both headers (camera, microphone, geolocation, payment, USB and sensors all denied); HSTS is two years with `includeSubDomains`. | Fixed |
-| 13 | Info | `main` is not a protected branch, and Dependabot alerts are off for the repository. | Repository settings, not code — to be switched on by the owner. Secret scanning and push protection are already on. | Open |
+| 13 | Info | `main` is not a protected branch, and Dependabot alerts are off for the repository. | `main` is now protected: changes arrive by pull request only, the CI check must pass, and force-pushes and deletion are blocked — for administrators too. Dependabot alerts are on. Secret scanning and push protection were already on. | Fixed |
 
 **Checked and found clean.** No `v-html`, `innerHTML`, `eval` or other markup sinks anywhere in the app; no input is read from the URL; no cookies, no service worker, no analytics; no secrets in the repository or its history; no source maps published; no CORS headers; HTTP redirects to HTTPS; framing is denied; dotfiles and unknown paths return 404.
 
