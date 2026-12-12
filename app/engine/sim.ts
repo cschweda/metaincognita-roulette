@@ -1,5 +1,5 @@
 import { type Variant, pocketCount } from './wheel'
-import { mulberry32 } from './prng'
+import { rngFrom, type Seed128 } from './prng'
 import { simulateSpin, type WheelCondition } from './physics'
 import { type Bet, type Rules, settleBet } from './bets'
 
@@ -7,10 +7,10 @@ import { type Bet, type Rules, settleBet } from './bets'
 export function runFrequencies(
   variant: Variant,
   spins: number,
-  seed: number,
+  seed: number | Seed128,
   cond: WheelCondition = {}
 ): number[] {
-  const rng = mulberry32(seed)
+  const rng = rngFrom(seed)
   const counts = new Array<number>(pocketCount(variant)).fill(0)
   for (let i = 0; i < spins; i++) {
     const idx = simulateSpin(rng, variant, cond).index
@@ -32,10 +32,10 @@ export function measureEdge(
   makeBet: () => Bet,
   rules: Rules,
   spins: number,
-  seed: number,
+  seed: number | Seed128,
   cond: WheelCondition = {}
 ): number {
-  const rng = mulberry32(seed)
+  const rng = rngFrom(seed)
   let staked = 0
   let returned = 0
   for (let i = 0; i < spins; i++) {

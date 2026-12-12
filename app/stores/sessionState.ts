@@ -68,8 +68,30 @@ export const SESSION_FIELDS = [
   'wheelCondition', 'sessionLog', 'spinSpeed'
 ] as const satisfies readonly Exclude<keyof RouletteSession, 'version'>[]
 
-export function serializeSession(s: RouletteSession): string {
-  return JSON.stringify(s)
+/**
+ * The session blob. The spin log is left out by default: it is the bulk of a
+ * long session and only changes when a spin or re-buy is committed, so it is
+ * stored under its own key (see serializeLog) instead of being rewritten on
+ * every chip.
+ */
+export function serializeSession(s: RouletteSession, includeLog = false): string {
+  if (includeLog) return JSON.stringify(s)
+  const { sessionLog: _log, ...rest } = s
+  return JSON.stringify(rest)
+}
+
+export function serializeLog(log: SpinLogEntry[]): string {
+  return JSON.stringify(log)
+}
+
+function parseLog(raw: string | null | undefined): SpinLogEntry[] | null {
+  if (!raw) return null
+  try {
+    const data: unknown = JSON.parse(raw)
+    return Array.isArray(data) ? data as SpinLogEntry[] : null
+  } catch {
+    return null
+  }
 }
 
 const BET_TYPES: ReadonlySet<string> = new Set(Object.keys(PAYOUTS))
@@ -95,8 +117,12 @@ function inferStakeId(buyInCents: number): string {
   return (fits[fits.length - 1] ?? rouletteConfig.stakes[0]!).id
 }
 
-/** Parse + validate + sanitize. Returns null on corrupt/foreign/wrong-version data. */
-export function parseSession(raw: string): RouletteSession | null {
+/**
+ * Parse + validate + sanitize. Returns null on corrupt/foreign/wrong-version data.
+ * `rawLog` is the separately stored spin log; sessions saved before the split
+ * carry the log inside the blob, and that is used when there is no separate one.
+ */
+export function parseSession(raw: string, rawLog?: string | null): RouletteSession | null {
   let data: unknown
   try {
     data = JSON.parse(raw)
@@ -123,7 +149,7 @@ export function parseSession(raw: string): RouletteSession | null {
   const session = data as RouletteSession
   if (!Array.isArray(session.bankrollHistory) || !session.bankrollHistory.every(isNum)) session.bankrollHistory = []
   if (typeof session.wheelCondition !== 'object' || session.wheelCondition === null) session.wheelCondition = {}
-  if (!Array.isArray(session.sessionLog)) session.sessionLog = []
+  session.sessionLog = parseLog(rawLog) ?? (Array.isArray(session.sessionLog) ? session.sessionLog : [])
   if (session.spinSpeed !== 'quick') session.spinSpeed = 'realistic'
   if (!isPocketValue(session.pendingPocket)) session.pendingPocket = null
 

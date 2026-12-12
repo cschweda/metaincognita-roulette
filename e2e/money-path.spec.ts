@@ -76,7 +76,10 @@ test('broke modal offers a rebuy that restores the buy-in and logs it', async ({
 
   const session = await page.evaluate(() => JSON.parse(localStorage.getItem('roulette-session-v1')!))
   expect(session.bankrollCents).toBe(20_000) // re-bought the original buy-in
-  expect(session.sessionLog.at(-1)).toMatchObject({ event: 'rebuy', returnCents: 20_000 })
+  // The log lives under its own key; the spin seeded inside the old-style blob moved there with it.
+  const log = await page.evaluate(() => JSON.parse(localStorage.getItem('roulette-session-log-v1')!))
+  expect(log.map((e: { event: string }) => e.event)).toEqual(['spin', 'rebuy'])
+  expect(log.at(-1)).toMatchObject({ event: 'rebuy', returnCents: 20_000 })
 })
 
 test('reloading mid-spin settles the round instead of voiding it', async ({ page }) => {

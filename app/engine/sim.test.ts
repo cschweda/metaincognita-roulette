@@ -5,7 +5,11 @@ import type { Variant } from './wheel'
 
 const SPINS = 1_000_000
 
-describe('§2.4 fairness proof — the wheel is uniform', () => {
+// These run millions of spins each; the timeout is generous so a slow CI runner
+// never fails a proof on the clock.
+const PROOF = { timeout: 60_000 }
+
+describe('§2.4 fairness proof — the wheel is uniform', PROOF, () => {
   it('single-zero passes χ² uniformity (df=36, well under the 99.9% critical ≈ 70)', () => {
     const chi = chiSquare(runFrequencies('single', SPINS, 0xc0ffee))
     expect(chi).toBeLessThan(70)
@@ -13,6 +17,10 @@ describe('§2.4 fairness proof — the wheel is uniform', () => {
   it('double-zero passes χ² uniformity (df=37, well under ≈ 71)', () => {
     const chi = chiSquare(runFrequencies('double', SPINS, 0xbada55))
     expect(chi).toBeLessThan(71)
+  })
+  it('and stays uniform on the 128-bit stream live tables use', () => {
+    expect(chiSquare(runFrequencies('single', SPINS, [1, 2, 3, 4]))).toBeLessThan(70)
+    expect(chiSquare(runFrequencies('double', SPINS, [5, 6, 7, 8]))).toBeLessThan(71)
   })
 })
 
@@ -25,7 +33,7 @@ function avgEdge(variant: Variant, makeBet: () => Bet, rules: Rules, spins: numb
   return total / seeds.length
 }
 
-describe('§2.4 fairness proof — edges converge to theory (averaged over seeds)', () => {
+describe('§2.4 fairness proof — edges converge to theory (averaged over seeds)', PROOF, () => {
   const red = (): Bet => ({ type: 'red', numbers: [], stakeCents: 100 })
 
   it('European red converges to 2.70%', () => {
