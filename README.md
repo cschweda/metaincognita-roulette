@@ -6,7 +6,7 @@
 
 ![CI](https://github.com/cschweda/metaincognita-roulette/actions/workflows/ci.yml/badge.svg)
 ![version](https://img.shields.io/badge/version-0.1.0-d4a847)
-![tests](https://img.shields.io/badge/tests-156%20passing-16a34a)
+![tests](https://img.shields.io/badge/tests-228%20passing-16a34a)
 ![typescript](https://img.shields.io/badge/typescript-strict-3178c6)
 ![license](https://img.shields.io/badge/license-MIT-1f6feb)
 
@@ -20,7 +20,7 @@ A single-player, money-free **roulette simulator that is fun to play and honest 
 - **A real forward-physics wheel as the source of truth.** Each spin is run forward from the croupier's launch: the ball slows on the rim, drops, may be knocked off a deflector, meets the counter-rotating rotor, and bounces over the frets until a pocket holds it — and *wherever it lands is the result*. The wheel you watch replays that exact trajectory. Deterministic and seeded, so every spin is reproducible.
 - **Proven fair, not assumed.** A 1,000,000-spin **χ² uniformity** suite plus edge-convergence tests pin the empirical house edges to **2.70% / 5.26% / 7.89% / 1.35%**. Fairness is a release gate, the same way a casino inspects a wheel.
 - **The full bet & pay model.** All 14 wagers at regulated odds (35:1 down to 1:1), including the American First Five basket, plus the **La Partage** and **Surrender** even-money edge-reducers.
-- **Framework-free engine.** Pure TypeScript (strict), money in integer cents, one injectable PRNG, 156 unit tests — re-skinnable and verifiable in Node.
+- **Framework-free engine.** Pure TypeScript (strict), money in integer cents, one injectable PRNG, 228 unit tests — re-skinnable and verifiable in Node.
 - **A full playable trainer.** A canvas wheel that *replays* the engine's spin (Realistic or Quick), a clickable betting mat covering **every bet** — straight-ups, outside bets, and all the inside combinations (splits, streets, corners, six-lines, First Five, and the single-zero zero bets: 0-splits, trios, First Four) — with click- and drag-to-place chips that can never exceed your bankroll, a live **expected-value advisor** that explains in plain language what each bet pays and its odds, session stats with a bankroll sparkline, toast notifications, and downloadable session CSVs. Responsive down to 390px; axe-clean WCAG 2.1 AA on every route.
 - **Lab · Analysis · Learn · Drills.** Detune the wheel and watch the χ² test fail in the **Lab**; compare every bet's edge and run **betting-system simulators** (Martingale · D'Alembert · Fibonacci · Paroli) with risk-of-ruin and bankroll-fan charts in **Analysis**; read how the game works, the psychology, and a long-form **history of roulette** in **Learn**; and practice in **Drills** — a quiz that teaches what every bet pays and why no bet beats the edge.
 
@@ -74,7 +74,7 @@ The authoritative physics lives in [`app/engine/physics.ts`](app/engine/physics.
 2. **Track** — the ball's speed decays exponentially; it makes 7–11 revolutions before it can no longer hold the rim.
 3. **Drop** — it descends toward the ring of eight deflectors. If its path crosses one it is knocked off course; otherwise it spirals on down.
 4. **Landing** — the pocket under the ball when it reaches the rotor is where it first lands.
-5. **Bounce** — each pocket either holds it or throws it on to the next, until one holds.
+5. **Bounce** — each pocket either holds it or throws it on to the next, until one holds (or, after eight hops, it has no energy left and stays where it is).
 
 The kick off a deflector and the bounce over the frets are chaotic on a real wheel and are drawn rather than resolved. Everything else follows from the launch.
 
@@ -87,6 +87,48 @@ The canvas wheel *replays* the engine's trajectory frame by frame (`trajectoryAt
 
 The Lab's biased wheel is a physical defect in the same model: a run of **worn frets** that swallow the ball instead of throwing it on. Balls pile up at the leading edge of the worn arc and the pockets just past it are starved — which is how real biased wheels behaved. (A tilted wheel is a different flaw: it biases where the ball *drops*, not which pocket it lands in, and is not modelled.)
 
+## Security
+
+The trainer is a static site with no server, no accounts, no cookies and no real money: everything a visitor does stays in their own browser's `localStorage`. That makes the attack surface small, but not empty — the pages, the build toolchain, the hosting headers and anything read back from storage are all in scope.
+
+Each audit below is a **red team / blue team** pass: red attacks the live site, the built output, the stored data, the dependencies and the repository; blue fixes what was found and adds a test that fails if it comes back. Audits are listed newest first; the newest is open and older ones are collapsed.
+
+<details open>
+<summary><strong>2026-12-12 — full red/blue audit</strong> · 13 findings: 12 fixed, 1 open (two repository settings) · production dependencies: 0 known advisories</summary>
+
+**Scope.** The live site (`roulette.metaincognita.com`) and its response headers, the generated build, every route in a real browser, stored-data handling, the random number generator, the CSV export, the dependency tree, the CI workflow, the repository and its history.
+
+**Findings and mitigations**
+
+| # | Severity | Finding (red) | Mitigation (blue) | Status |
+|---|----------|---------------|-------------------|--------|
+| 1 | Critical — developer's machine, not visitors | The installed Nuxt DevTools had a published flaw: an unauthenticated RPC channel that lets anyone who can reach the dev server run commands on the host. DevTools was switched on, and the dev server is deliberately reachable from the local network. | Toolchain upgraded past the affected versions. DevTools is now off by default and opt-in per run (`NUXT_DEVTOOLS=1 pnpm dev`). | Fixed |
+| 2 | High | `pnpm audit` reported **140 advisories** (7 critical, 70 high) across the dependency tree — all in build and development tooling, none in the code sent to browsers. | Nuxt 4.4 → 4.7 and Nuxt UI 4.8 → 4.13, plus pinned minimum versions for vulnerable transitive packages (`tar`, `simple-git`, `minimatch`, `valibot`). **Production dependencies: 0 advisories.** Nine remain in test-only tools (`h3` and `srvx` inside `@nuxt/test-utils`, `glob` inside `@vue/test-utils`), which never run in the build or the site. | Fixed; test-tool remainder accepted |
+| 3 | Medium | The Content-Security-Policy allowed **any inline script** (`script-src 'unsafe-inline'`), so it would not have stopped an injected script. It also had no `object-src`, `base-uri`, `form-action` or `frame-ancestors`. | The build now computes a hash for each inline script and import map and writes the policy itself (`scripts/security-headers.mjs`). `script-src` is `'self'` plus those hashes — no `unsafe-inline`, no `unsafe-eval`, no outside host. Added `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `upgrade-insecure-requests`. The build fails rather than publish without a policy. | Fixed |
+| 4 | Medium | Every visit fetched icon data from a **third party** (`api.iconify.design`): a privacy leak (visitor IP and referrer), an outside dependency for the page to render, and third-party content drawn into the page. The policy also still allowed `fonts.gstatic.com`, which nothing used. | Icons are bundled into the site; runtime fetching is disabled. `connect-src` and `font-src` are now `'self'` only. A browser test fails if any page makes a request to another server. | Fixed |
+| 5 | Low | A hand-edited session, or a hand-edited `data-zone` on the mat, could hold an impossible bet — a "straight" naming all 36 numbers is paid 35:1 on every spin. | A bet must be a real position on the layout in play — checked against the same geometry the mat is drawn from — both when read from storage and when placed; a "split" of 1 and 3 is refused as firmly as a 36-number straight, and a forged session is discarded. | Fixed |
+| 6 | Low | **CSV injection:** the `event` field of a stored log row was exported unchecked, so a planted row such as `=HYPERLINK(...)` would reach a spreadsheet. | Log rows are rebuilt from known fields on load: fixed event names, valid pockets, whole non-negative cents; unknown fields are dropped. The export can only contain numbers and fixed words. | Fixed |
+| 7 | Low | Stored numbers were trusted too far: a bankroll of `1e300`, an out-of-range wheel setting, a megabyte-long name or a 5,000-row history were all accepted. | Every stored amount must be whole cents within a ceiling that keeps a 35:1 payout exact; wheel settings are clamped to their ranges; names and histories are cut to the sizes the app itself writes; drill scores must be consistent counts. | Fixed |
+| 8 | Low | Bet keys were looked up with `in`, so inherited names such as `constructor:17` passed as bet types and produced a `NaN` payout. | Only the pay table's own keys are bet types. | Fixed |
+| 9 | Low | The live table's random stream had a 32-bit seed — small enough to recover from a few observed spins — and would have fallen back to `Math.random` without a crypto source. | Live play uses a 128-bit seed from `crypto.getRandomValues` and refuses to seat a table without it. The seed is never written to storage. | Fixed |
+| 10 | Low | `nitro.json` (framework and server versions) was published at the site root. | Removed from the published output at build time. | Fixed |
+| 11 | Low | The CI workflow ran with the default token permissions and left credentials in the checkout. | The workflow token is read-only and credentials are not persisted. | Fixed |
+| 12 | Info | No `Permissions-Policy` or `Cross-Origin-Opener-Policy`; HSTS was one year without `includeSubDomains`. | Added both headers (camera, microphone, geolocation, payment, USB and sensors all denied); HSTS is two years with `includeSubDomains`. | Fixed |
+| 13 | Info | `main` is not a protected branch, and Dependabot alerts are off for the repository. | Repository settings, not code — to be switched on by the owner. Secret scanning and push protection are already on. | Open |
+
+**Checked and found clean.** No `v-html`, `innerHTML`, `eval` or other markup sinks anywhere in the app; no input is read from the URL; no cookies, no service worker, no analytics; no secrets in the repository or its history; no source maps published; no CORS headers; HTTP redirects to HTTPS; framing is denied; dotfiles and unknown paths return 404.
+
+**Accepted, by design.**
+
+- *The player owns their own session.* With no server there is nothing to stop someone editing their own practice bankroll in `localStorage`, or reading the decided pocket from storage while the wheel is still turning. It is play money on their own device; validation exists to keep the game's arithmetic honest and the page from breaking, not to police the player.
+- *`style-src` still allows inline styles.* The component library positions elements with `style` attributes, which cannot be hashed. Scripts are the part that matters, and they are locked down.
+- *The framework's built-in "page not found" screen* carries a small inline script for its Back link, which the policy blocks. The link still works as a normal link.
+- *GitHub Actions are pinned to major-version tags*, not commit hashes. The workflow holds no secrets and a read-only token.
+
+**How it stays fixed.** `test/unit/security.test.ts` (forged bets, hostile numbers, junk input, CSV injection, seed source) and `e2e/security.spec.ts`, which runs the generated site under its published policy and fails on any policy violation, any request to another server, any cookie, any missing icon, or a forged session being loaded.
+
+</details>
+
 ## Project status
 
 The trainer is **fully playable and responsive** — it works down to 390px and is axe-clean WCAG 2.1 AA on every route. The verified engine, the canvas wheel and the full betting mat (inside + outside bets), the place → spin → settle → bankroll loop, the live EV advisor, session history with CSV export, and the **Lab / Analysis / Learn / Drills** surfaces are all built and shipping. Design docs and plans live in [`docs/superpowers/`](docs/superpowers/); the per-release history is in [`CHANGELOG.md`](CHANGELOG.md).
@@ -95,8 +137,11 @@ The trainer is **fully playable and responsive** — it works down to 390px and 
 
 ```bash
 pnpm install
-pnpm dev          # Nuxt 4 dev server (client-only SPA)
-pnpm test         # 156 Vitest unit tests, including the 1M-spin fairness proof
+pnpm dev          # Nuxt 4 dev server (client-only SPA); NUXT_DEVTOOLS=1 pnpm dev turns DevTools on
+pnpm test         # 228 Vitest unit tests, including the 1M-spin fairness proof
+pnpm test:e2e     # 15 Playwright tests against the generated site, served with its published headers
+pnpm generate     # static build + Content-Security-Policy written into its _headers file
+pnpm preview      # serve that build the way the host does
 pnpm typecheck    # strict TypeScript, no errors
 pnpm lint         # ESLint (family config)
 ```

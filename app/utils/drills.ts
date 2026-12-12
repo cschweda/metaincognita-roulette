@@ -106,6 +106,20 @@ function build(
   return { ...q, choices, correctIndex: choices.indexOf(correct) }
 }
 
+// The First Five is the one bet not priced off 36 pockets: five numbers would
+// fairly pay 6.2:1 on that basis, and it pays 6:1.
+const FIRST_FIVE: Bet = { type: 'firstFive', numbers: [0, '00', 1, 2, 3], stakeCents: STAKE_CENTS }
+const FIRST_FIVE_NOTE = 'The First Five is the exception on the layout: five numbers priced like every other bet '
+  + 'would pay 6.2:1 (and 6.6:1 would be truly fair on 38 pockets), but it pays only 6:1 — so on top of the two zeros it carries a worse edge, '
+  + `${pct(edgePct(FIRST_FIVE, PLAIN.double))} against ${pct(edgePct({ ...FIRST_FIVE, type: 'red', numbers: [] }, PLAIN.double))}.`
+
+/** Why the payout is a bad price — with the First Five called out as the worse one. */
+function priceNote(bet: Bet): string {
+  return bet.type === 'firstFive'
+    ? FIRST_FIVE_NOTE
+    : 'Payouts are the same on every wheel; it is the extra green pockets that make them a bad price.'
+}
+
 // ── the six drills ───────────────────────────────────────────────────────────
 
 function payoutQuestion(rng: Rng): DrillQuestion {
@@ -118,7 +132,7 @@ function payoutQuestion(rng: Rng): DrillQuestion {
     kind: 'payout',
     prompt: `On ${WHEEL_NAME[variant]} wheel, what does this bet pay: ${label}?`,
     explanation: `${label} covers ${covered} of the ${pocketCount(variant)} numbers and pays ${pays}:1 — a $5 chip wins `
-      + `$${5 * pays}. Payouts are the same on every wheel; it is the extra green pockets that make them a bad price.`,
+      + `$${5 * pays}. ` + priceNote(bet),
     subjects: [{ bet, rules: PLAIN[variant] }]
   }, `${pays}:1`, DISTINCT_PAYOUTS.map(p => `${p}:1`))
 }
@@ -150,7 +164,9 @@ function coverageQuestion(rng: Rng): DrillQuestion {
     kind: 'coverage',
     prompt: `How many numbers does this bet cover: ${label}?`,
     explanation: `${label} covers ${covered} number${covered === 1 ? '' : 's'} and pays ${PAYOUTS[bet.type]}:1. `
-      + `The more numbers a bet covers, the less it pays — by exactly enough that every bet costs the same.`,
+      + (bet.type === 'firstFive'
+        ? FIRST_FIVE_NOTE
+        : `The more numbers a bet covers, the less it pays — by exactly enough that every ordinary bet costs the same.`),
     subjects: [{ bet, rules: PLAIN[variant] }]
   }, String(covered), ['1', '2', '3', '4', '5', '6', '12', '18'])
 }
@@ -165,8 +181,11 @@ function chanceQuestion(rng: Rng): DrillQuestion {
   return build(rng, {
     kind: 'chance',
     prompt: `On ${WHEEL_NAME[variant]} wheel, what is the chance that ${label} wins?`,
-    explanation: `${label} covers ${covered} of ${total} pockets: ${covered} in ${total}. It pays ${PAYOUTS[bet.type]}:1 `
-      + `— the fair price if there were only 36 pockets. The ${zeros === 1 ? 'zero is' : 'two zeros are'} the house's cut.`,
+    explanation: `${label} covers ${covered} of ${total} pockets: ${covered} in ${total}. `
+      + (bet.type === 'firstFive'
+        ? FIRST_FIVE_NOTE
+        : `It pays ${PAYOUTS[bet.type]}:1 — the fair price if there were only 36 pockets. `
+          + `The ${zeros === 1 ? 'zero is' : 'two zeros are'} the house's cut.`),
     subjects: [{ bet, rules: PLAIN[variant] }]
   }, `${covered} in ${total}`, [
     `${covered} in 36`,

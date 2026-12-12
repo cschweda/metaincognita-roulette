@@ -2,12 +2,16 @@ name: CI
 on:
   push: { branches: [main] }
   pull_request:
+# The workflow only reads the repository; its token can do nothing else.
+permissions:
+  contents: read
 jobs:
   verify:
     # Pinned: ubuntu-latest moved to 26.04, which this Playwright cannot install Chromium on.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }

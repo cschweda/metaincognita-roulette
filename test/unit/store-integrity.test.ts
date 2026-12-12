@@ -125,6 +125,9 @@ describe('buy-in and going broke', () => {
     s.commitSpin(settleRound(s.bets, 8, s.rules))
     expect(s.sessionStats.bestNetCents).toBe(17_500)
     expect(s.sessionStats.worstNetCents).toBe(-1_000)
+    const r = reload() // durable means they are in the saved session too
+    expect(r.sessionStats.bestNetCents).toBe(17_500)
+    expect(r.sessionStats.worstNetCents).toBe(-1_000)
   })
 })
 
@@ -241,5 +244,55 @@ describe('the spin log is stored apart from the session', () => {
     useRouletteStore().clearSession()
     expect(mem.has(LOG_KEY)).toBe(false)
     expect(mem.has(KEY)).toBe(false)
+  })
+})
+
+describe('a damaged log cannot block startup or be lost silently', () => {
+  const LOG_KEY = rouletteConfig.storage.logKey
+
+  it('drops malformed rows instead of crashing, and repairs the stored log on the next save', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    const good = JSON.parse(mem.get(LOG_KEY)!)
+    mem.set(LOG_KEY, JSON.stringify([null, 'junk', { pocket: 99 }, ...good]))
+    const r = reload()
+    expect(r.sessionLog).toEqual(good)
+    r.setSpinSpeed('quick')
+    expect(JSON.parse(mem.get(LOG_KEY)!)).toEqual(good)
+  })
+
+  it('an unreadable log key is replaced, not left behind', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    mem.set(LOG_KEY, '{not json')
+    const r = reload()
+    expect(r.sessionLog).toEqual([])
+    r.setSpinSpeed('quick')
+    expect(JSON.parse(mem.get(LOG_KEY)!)).toEqual([])
+  })
+
+  it('writes the session before the log, so a failed log write cannot duplicate a spin', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    const order: string[] = []
+    const real = (globalThis as unknown as { localStorage: { setItem: (k: string, v: string) => void } }).localStorage
+    const setItem = real.setItem
+    real.setItem = (k, v) => {
+      order.push(k)
+      if (k === LOG_KEY) throw new Error('quota')
+      setItem(k, v)
+    }
+    try {
+      s.commitSpin(s.computeSpin())
+    } finally {
+      real.setItem = setItem
+    }
+    expect(order.slice(-2)).toEqual([KEY, LOG_KEY])
+    expect(s.storageWarning).toBe(true)
+    expect(s.logDirty).toBe(true) // retried on the next save
+    const r = reload() // the saved session has no pending spin to settle again
+    expect(r.sessionStats.spins).toBe(1)
   })
 })

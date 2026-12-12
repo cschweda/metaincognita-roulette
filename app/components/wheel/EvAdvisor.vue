@@ -1,8 +1,9 @@
 <template>
   <div class="w-full rounded-xl bg-neutral-900/70 border border-neutral-800 px-4 py-3">
     <div class="flex items-center gap-1.5 mb-2">
-      <span
-        class="i-lucide-trending-down text-neutral-400 text-[14px] shrink-0"
+      <UIcon
+        name="i-lucide-trending-down"
+        class="text-neutral-400 text-[14px] shrink-0"
         aria-hidden="true"
       />
       <span class="text-[11px] uppercase tracking-wide text-neutral-400">Expected value</span>
