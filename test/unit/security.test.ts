@@ -69,7 +69,12 @@ describe('stored bets must be real bets', () => {
   it('a stake too large to pay out exactly is refused', () => {
     expect(parseSession(blob({ bets: [{ type: 'straight', numbers: [7], stakeCents: Number.MAX_SAFE_INTEGER }] }))).toBeNull()
     expect(parseSession(blob({ bankrollCents: Number.MAX_SAFE_INTEGER }))).toBeNull()
-    expect(Number.isSafeInteger(1e13 * 36)).toBe(true) // the ceiling leaves room for the biggest payout
+    // The largest stake that is accepted still pays out exactly.
+    const top = parseSession(blob({ bankrollCents: 1e13, bets: [{ type: 'straight', numbers: [7], stakeCents: 1e13 }] }))!
+    const paid = settleBet(top.bets[0]!, 7, { variant: 'double', evenMoney: 'none' })
+    expect(paid.returnCents).toBe(36e13)
+    expect(Number.isSafeInteger(paid.returnCents)).toBe(true)
+    expect(parseSession(blob({ bets: [{ type: 'straight', numbers: [7], stakeCents: 1e13 + 1 }] }))).toBeNull()
   })
 
   it('a well-formed bet still settles to a finite, whole number of cents', () => {

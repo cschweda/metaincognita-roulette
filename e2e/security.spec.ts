@@ -1,11 +1,11 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync, existsSync } from 'node:fs'
+// The same output directory the build script and the preview server use.
+import { OUT_DIR as OUT } from '../scripts/out-dir.mjs'
 
 // The build writes the policy into the site's _headers file, and the server these tests
 // run against (scripts/serve-dist.mjs) applies that file — so every test in the
 // suite runs under the policy that is published.
-// `nuxt generate` writes to dist on Netlify and .output/public elsewhere.
-const OUT = process.env.NETLIFY ? 'dist' : '.output/public'
 const headers = readFileSync(`${OUT}/_headers`, 'utf8')
 const CSP = /Content-Security-Policy: (.+)/.exec(headers)?.[1] ?? ''
 const ROUTES = ['/', '/wheel', '/history', '/lab', '/analysis', '/learn', '/drills']

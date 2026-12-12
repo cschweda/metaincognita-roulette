@@ -5,10 +5,8 @@
 [build.environment]
   NODE_VERSION = "22"
 
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
+# No catch-all rewrite here: every route is generated as its own page, and the
+# build's _redirects file answers anything else with the 404 page.
 
 [[headers]]
   for = "/*"

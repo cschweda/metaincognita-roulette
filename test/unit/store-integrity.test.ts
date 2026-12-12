@@ -268,12 +268,13 @@ describe('a damaged log cannot block startup or be lost silently', () => {
     s.commitSpin(s.computeSpin())
     mem.set(LOG_KEY, '{not json')
     const r = reload()
+    expect(r.sessionStats.spins).toBe(1) // the session itself survives a bad log
     expect(r.sessionLog).toEqual([])
     r.setSpinSpeed('quick')
     expect(JSON.parse(mem.get(LOG_KEY)!)).toEqual([])
   })
 
-  it('writes the session before the log, so a failed log write cannot duplicate a spin', () => {
+  it('a failed log write neither duplicates the spin nor loses its row', () => {
     const s = seat()
     s.placeBet({ type: 'red', numbers: [] }, 100)
     const order: string[] = []
@@ -289,10 +290,66 @@ describe('a damaged log cannot block startup or be lost silently', () => {
     } finally {
       real.setItem = setItem
     }
-    expect(order.slice(-2)).toEqual([KEY, LOG_KEY])
+    // Session first, then the log (which fails), then the session again carrying the row.
+    expect(order.slice(-3)).toEqual([KEY, LOG_KEY, KEY])
     expect(s.storageWarning).toBe(true)
-    expect(s.logDirty).toBe(true) // retried on the next save
-    const r = reload() // the saved session has no pending spin to settle again
-    expect(r.sessionStats.spins).toBe(1)
+    expect(s.sessionSaved).toBe(true) // the session can still be resumed
+    expect(JSON.parse(mem.get(KEY)!).logTail.length).toBe(1)
+
+    const r = reload()
+    expect(r.sessionStats.spins).toBe(1) // not settled a second time
+    expect(r.sessionLog.length).toBe(1) // and its row is back
+    r.setSpinSpeed('quick') // storage works again: the log is written and the blob slims down
+    expect(JSON.parse(mem.get(LOG_KEY)!).length).toBe(1)
+    expect('logTail' in JSON.parse(mem.get(KEY)!)).toBe(false)
+    expect(reload().sessionLog.length).toBe(1) // recovered once, not appended again
+  })
+
+  it('rows keep riding in the session while the log stays unwritable', () => {
+    const s = seat()
+    const real = (globalThis as unknown as { localStorage: { setItem: (k: string, v: string) => void } }).localStorage
+    const setItem = real.setItem
+    real.setItem = (k, v) => {
+      if (k === LOG_KEY) throw new Error('quota')
+      setItem(k, v)
+    }
+    try {
+      for (let i = 0; i < 3; i++) {
+        s.placeBet({ type: 'red', numbers: [] }, 100)
+        s.commitSpin(s.computeSpin())
+      }
+      s.placeBet({ type: 'red', numbers: [] }, 100) // an ordinary save in between
+    } finally {
+      real.setItem = setItem
+    }
+    expect(JSON.parse(mem.get(KEY)!).logTail.length).toBe(3)
+    expect(reload().sessionLog.length).toBe(3)
+  })
+
+  it('an unchanged log is not rewritten after a reload', () => {
+    const s = seat()
+    s.placeBet({ type: 'red', numbers: [] }, 100)
+    s.commitSpin(s.computeSpin())
+    const r = reload()
+    expect(r.logDirty).toBe(false)
+    mem.set(LOG_KEY, 'sentinel')
+    r.setSpinSpeed('quick')
+    expect(mem.get(LOG_KEY)).toBe('sentinel')
+  })
+
+  it('offers no resume when the session itself could not be stored', () => {
+    const s = seat()
+    const real = (globalThis as unknown as { localStorage: { setItem: (k: string, v: string) => void } }).localStorage
+    const setItem = real.setItem
+    real.setItem = () => {
+      throw new Error('quota')
+    }
+    try {
+      s.placeBet({ type: 'red', numbers: [] }, 100)
+    } finally {
+      real.setItem = setItem
+    }
+    expect(s.sessionSaved).toBe(false)
+    expect(s.storageWarning).toBe(true)
   })
 })

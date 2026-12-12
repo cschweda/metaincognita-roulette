@@ -66,6 +66,12 @@ export interface RouletteSession {
   wheelCondition: WheelCondition
   sessionLog: SpinLogEntry[]
   spinSpeed: SpinSpeed
+  /**
+   * Log rows that could not be written to the log's own key (storage was
+   * full). They ride along in the session blob until the log is written, so a
+   * reload does not lose them. After parsing: the rows that were recovered.
+   */
+  logTail?: SpinLogEntry[]
 }
 
 /** Every persisted field except `version` — the single list snapshot and restore share. */
@@ -81,10 +87,10 @@ export const SESSION_FIELDS = [
  * stored under its own key (see serializeLog) instead of being rewritten on
  * every chip.
  */
-export function serializeSession(s: RouletteSession, includeLog = false): string {
+export function serializeSession(s: RouletteSession, includeLog = false, logTail: SpinLogEntry[] = []): string {
   if (includeLog) return JSON.stringify(s)
-  const { sessionLog: _log, ...rest } = s
-  return JSON.stringify(rest)
+  const { sessionLog: _log, logTail: _tail, ...rest } = s
+  return JSON.stringify(logTail.length > 0 ? { ...rest, logTail } : rest)
 }
 
 export function serializeLog(log: SpinLogEntry[]): string {
@@ -105,16 +111,16 @@ function cleanLogEntry(v: unknown): SpinLogEntry | null {
   if (event === 'spin' ? !isPocketValue(e.pocket) : e.pocket !== null) return null
   if (!isCents(e.stakeCents) || !isCents(e.returnCents) || !isCents(e.bankrollCents)) return null
   if (!isSignedCents(e.netCents)) return null
-  const row: SpinLogEntry = {
+  // Same field order as the app writes, so an untouched log reads back identical.
+  return {
+    ...(e.event !== undefined ? { event } : {}),
     pocket: e.pocket as Pocket | null,
     stakeCents: e.stakeCents,
     returnCents: e.returnCents,
     netCents: e.netCents,
-    bankrollCents: e.bankrollCents
+    bankrollCents: e.bankrollCents,
+    ...(e.biased === true ? { biased: true } : {})
   }
-  if (e.event !== undefined) row.event = event
-  if (e.biased === true) row.biased = true
-  return row
 }
 
 function cleanLog(rows: unknown[]): SpinLogEntry[] {
@@ -205,6 +211,14 @@ export function parseSession(raw: string, rawLog?: string | null): RouletteSessi
   if (!Array.isArray(session.bankrollHistory) || !session.bankrollHistory.every(isCents)) session.bankrollHistory = []
   session.wheelCondition = cleanWheelCondition(session.wheelCondition)
   session.sessionLog = parseLog(rawLog) ?? (Array.isArray(session.sessionLog) ? cleanLog(session.sessionLog) : [])
+  // Rows the last save could not get into the log: put them back, unless the
+  // log already ends with them (the save was interrupted after writing it).
+  const tail = Array.isArray(session.logTail) ? cleanLog(session.logTail) : []
+  const end = session.sessionLog.slice(-tail.length)
+  const recovered = tail.length > 0 && JSON.stringify(end) !== JSON.stringify(tail) ? tail : []
+  session.sessionLog = [...session.sessionLog, ...recovered].slice(-LOG_LIMIT)
+  if (recovered.length > 0) session.logTail = recovered
+  else delete session.logTail
   // Nothing read back may be larger than the app would have written.
   session.playerName = session.playerName.slice(0, NAME_LIMIT)
   session.spinHistory = session.spinHistory.slice(0, HISTORY_LIMIT)

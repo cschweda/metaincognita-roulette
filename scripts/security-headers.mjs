@@ -28,7 +28,7 @@ for (const file of files) {
     if (/\bsrc\s*=/.test(attrs) || body === '') continue
     const type = /\btype\s*=\s*["']?([^"'\s>]+)/.exec(attrs)?.[1]
     // Import maps are governed by script-src too; JSON data blocks are not.
-    if (type && !['module', 'text/javascript', 'importmap'].includes(type)) continue
+    if (type && !/^(module|importmap|(text|application)\/(x-)?(java|ecma)script)$/i.test(type)) continue
     hashes.add(`'sha256-${createHash('sha256').update(body).digest('base64')}'`)
   }
 }
