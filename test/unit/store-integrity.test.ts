@@ -327,8 +327,9 @@ describe('a damaged log cannot block startup or be lost silently', () => {
     expect(order.slice(-3)).toEqual([KEY, LOG_KEY, KEY])
     expect(JSON.parse(mem.get(KEY)!).logTail.length).toBe(1) // still carrying a row the log already has
     expect(storedRows().length).toBe(2)
+    const before = JSON.parse(JSON.stringify(s.sessionLog))
     const r = reload()
-    expect(r.sessionLog.length).toBe(2)
+    expect(r.sessionLog).toEqual(before) // the same two rows, in order — none doubled, none replaced
     expect(r.sessionStats.spins).toBe(2)
   })
 
