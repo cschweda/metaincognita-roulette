@@ -1,30 +1,30 @@
 import { defineStore } from 'pinia'
 import { markRaw } from 'vue'
-import { rouletteConfig } from '../../roulette.config'
+import { rouletteConfig, type StakeTier } from '../../roulette.config'
 import type { Variant, Pocket } from '../engine/wheel'
-import type { BetType, EvenMoneyRule, Bet } from '../engine/bets'
-import { RouletteGame, type RoundResult } from '../engine/round'
+import { betKey, type BetType, type EvenMoneyRule, type Bet, type Rules } from '../engine/bets'
+import { RouletteGame, settleRound, type RoundResult } from '../engine/round'
 import type { WheelCondition } from '../engine/physics'
+import { cryptoSeed } from '../utils/seed'
+import { formatCents } from '../utils/format'
 import {
-  SESSION_VERSION, serializeSession, parseSession,
+  SESSION_VERSION, SESSION_FIELDS, serializeSession, parseSession,
   type RouletteSession, type SpinRecord, type SessionStats, type SpinLogEntry, type SpinSpeed
 } from './sessionState'
 
-export type Phase = 'setup' | 'betting' | 'spinning' | 'resolved'
+export type Phase = 'setup' | 'betting' | 'spinning'
 
-function sameNumbers(a: Pocket[], b: Pocket[]): boolean {
-  if (a.length !== b.length) return false
-  const sa = [...a].map(String).sort()
-  const sb = [...b].map(String).sort()
-  return sa.every((v, i) => v === sb[i])
-}
+export interface BetDescriptor { type: BetType, numbers: Pocket[] }
 
-function cryptoSeed(): number {
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    return crypto.getRandomValues(new Uint32Array(1))[0]!
-  }
-  return Math.floor(Math.random() * 0xffffffff) >>> 0
-}
+const HISTORY_LIMIT = 50
+const BANKROLL_HISTORY_LIMIT = 60
+const LOG_LIMIT = 500
+
+const CHIPS = rouletteConfig.chips as readonly number[]
+
+const emptyStats = (): SessionStats => ({
+  spins: 0, wageredCents: 0, netCents: 0, wins: 0, losses: 0, bestNetCents: 0, worstNetCents: 0
+})
 
 let flashSeq = 0
 
@@ -32,6 +32,8 @@ type FlashTone = 'error' | 'info' | 'win' | 'loss' | 'neutral'
 
 interface InitArgs {
   presetId: string
+  /** Stake tier — sets the table minimum and maximum. Defaults to the lowest tier. */
+  stakeId?: string
   playerName: string
   bankrollCents: number
   selectedChipCents: number
@@ -41,14 +43,17 @@ export const useRouletteStore = defineStore('roulette', {
   state: () => ({
     phase: 'setup' as Phase,
     presetId: rouletteConfig.defaultPresetId as string,
+    stakeId: rouletteConfig.stakes[0]!.id as string,
     variant: 'single' as Variant,
     evenMoney: 'none' as EvenMoneyRule,
     playerName: '',
+    buyInCents: 0,
     bankrollCents: 0,
     selectedChipCents: rouletteConfig.chips[0] as number,
     bets: [] as Bet[],
+    pendingPocket: null as Pocket | null,
     spinHistory: [] as SpinRecord[],
-    sessionStats: { spins: 0, wageredCents: 0, netCents: 0, wins: 0, losses: 0 } as SessionStats,
+    sessionStats: emptyStats(),
     bankrollHistory: [] as number[],
     sessionLog: [] as SpinLogEntry[],
     lastRoundBets: [] as Bet[],
@@ -62,47 +67,45 @@ export const useRouletteStore = defineStore('roulette', {
   }),
   getters: {
     preset: s => rouletteConfig.presets.find(p => p.id === s.presetId) ?? rouletteConfig.presets[0]!,
+    stake: (s): StakeTier => rouletteConfig.stakes.find(t => t.id === s.stakeId) ?? rouletteConfig.stakes[0]!,
     totalStakedCents: s => s.bets.reduce((acc, b) => acc + b.stakeCents, 0),
-    rules: (s): import('../engine/bets').Rules => ({ variant: s.variant, evenMoney: s.evenMoney })
+    rules: (s): Rules => ({ variant: s.variant, evenMoney: s.evenMoney }),
+    wheelBiased: s => (s.wheelCondition.biasStrength ?? 0) > 0,
+    /** Chips this table accepts: nothing below the table minimum. */
+    tableChips(): number[] {
+      return CHIPS.filter(c => c >= this.stake.minBetCents)
+    },
+    /** Out of action: nothing on the layout and not enough left for the smallest chip. */
+    isBroke(): boolean {
+      const smallest = this.tableChips[0]
+      return this.phase !== 'setup' && this.bets.length === 0
+        && (smallest === undefined || this.bankrollCents < smallest)
+    }
   },
   actions: {
+    newGame(seed?: number) {
+      this.game = markRaw(new RouletteGame(this.rules, seed ?? cryptoSeed(), this.wheelCondition))
+    },
     initializeGame(args: InitArgs, seed?: number) {
       const preset = rouletteConfig.presets.find(p => p.id === args.presetId) ?? rouletteConfig.presets[0]!
+      this.$reset()
       this.presetId = preset.id
+      this.stakeId = (rouletteConfig.stakes.find(t => t.id === args.stakeId) ?? rouletteConfig.stakes[0]!).id
       this.variant = preset.variant
       this.evenMoney = preset.evenMoney
       this.playerName = args.playerName
+      this.buyInCents = args.bankrollCents
       this.bankrollCents = args.bankrollCents
       this.selectedChipCents = args.selectedChipCents
-      this.bets = []
-      this.spinHistory = []
-      this.sessionStats = { spins: 0, wageredCents: 0, netCents: 0, wins: 0, losses: 0 }
       this.bankrollHistory = [args.bankrollCents]
-      this.sessionLog = []
-      this.wheelCondition = {}
-      this.spinSpeed = 'realistic'
-      this.game = markRaw(new RouletteGame({ variant: preset.variant, evenMoney: preset.evenMoney }, seed ?? cryptoSeed(), {}))
-      this.revealPocket = null
+      this.newGame(seed)
       this.phase = 'betting'
+      this.clampSelectedChip()
       this.saveToLocalStorage()
     },
     snapshot(): RouletteSession {
-      return {
-        version: SESSION_VERSION,
-        presetId: this.presetId,
-        variant: this.variant,
-        evenMoney: this.evenMoney,
-        playerName: this.playerName,
-        bankrollCents: this.bankrollCents,
-        selectedChipCents: this.selectedChipCents,
-        bets: this.bets,
-        spinHistory: this.spinHistory,
-        sessionStats: this.sessionStats,
-        bankrollHistory: this.bankrollHistory,
-        wheelCondition: this.wheelCondition,
-        sessionLog: this.sessionLog,
-        spinSpeed: this.spinSpeed
-      }
+      const fields = Object.fromEntries(SESSION_FIELDS.map(k => [k, this[k]])) as Omit<RouletteSession, 'version'>
+      return { version: SESSION_VERSION, ...fields }
     },
     saveToLocalStorage() {
       if (typeof localStorage === 'undefined') return
@@ -122,71 +125,99 @@ export const useRouletteStore = defineStore('roulette', {
         localStorage.removeItem(rouletteConfig.storage.sessionKey)
         return false
       }
-      this.presetId = session.presetId
-      this.variant = session.variant
-      this.evenMoney = session.evenMoney
-      this.playerName = session.playerName
-      this.bankrollCents = session.bankrollCents
-      this.selectedChipCents = session.selectedChipCents
-      this.bets = session.bets
-      this.spinHistory = session.spinHistory
-      this.sessionStats = session.sessionStats
-      this.bankrollHistory = session.bankrollHistory
-      this.wheelCondition = session.wheelCondition
-      this.sessionLog = session.sessionLog
-      this.spinSpeed = session.spinSpeed
-      this.game = markRaw(new RouletteGame({ variant: this.variant, evenMoney: this.evenMoney }, cryptoSeed(), session.wheelCondition))
-      this.clampSelectedChip()
+      this.$patch(Object.fromEntries(SESSION_FIELDS.map(k => [k, session[k]])))
+      this.newGame()
       this.phase = 'betting'
+      // The page was closed or reloaded while the wheel was still turning. The
+      // pocket was already decided, so the round stands: settle it now.
+      if (this.pendingPocket !== null) {
+        this.commitSpin(settleRound(this.bets, this.pendingPocket, this.rules))
+      }
+      this.clampSelectedChip()
       return true
     },
     setWheelCondition(cond: WheelCondition) {
       this.wheelCondition = cond
-      if (this.game) {
-        this.game = markRaw(new RouletteGame({ variant: this.variant, evenMoney: this.evenMoney }, cryptoSeed(), cond))
-      }
+      if (this.game) this.newGame()
       this.saveToLocalStorage()
     },
     clearSession() {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(rouletteConfig.storage.sessionKey)
       this.$reset()
     },
+    /**
+     * Decide the round. The pocket is saved before the wheel starts to move, so
+     * from here on the result is fixed whatever happens to the page; the
+     * animation that follows is only a replay of it.
+     */
     computeSpin(): RoundResult {
       if (!this.game) throw new Error('no game in progress')
+      if (this.phase !== 'betting') throw new Error('a spin is already in progress')
       this.phase = 'spinning'
       this.revealPocket = null
-      return this.game.playRound(this.bets)
+      const result = this.game.playRound(this.bets)
+      this.pendingPocket = result.pocket
+      this.saveToLocalStorage()
+      return result
     },
     commitSpin(result: RoundResult) {
+      this.pendingPocket = null
       this.bankrollCents += result.totalReturnCents
-      this.bankrollHistory.push(this.bankrollCents)
-      this.bankrollHistory = this.bankrollHistory.slice(-60)
+      this.pushBankrollHistory()
       this.spinHistory.unshift({ pocket: result.pocket, netCents: result.netCents })
-      this.spinHistory = this.spinHistory.slice(0, 50)
-      this.sessionStats.spins += 1
-      this.sessionStats.wageredCents += result.totalStakeCents
-      this.sessionStats.netCents += result.netCents
-      if (result.netCents > 0) this.sessionStats.wins += 1
-      else if (result.netCents < 0) this.sessionStats.losses += 1
-      this.sessionLog.push({ event: 'spin', pocket: result.pocket, stakeCents: result.totalStakeCents, returnCents: result.totalReturnCents, netCents: result.netCents, bankrollCents: this.bankrollCents })
-      this.sessionLog = this.sessionLog.slice(-500)
+      this.spinHistory = this.spinHistory.slice(0, HISTORY_LIMIT)
+      const stats = this.sessionStats
+      stats.spins += 1
+      stats.wageredCents += result.totalStakeCents
+      stats.netCents += result.netCents
+      if (result.netCents > 0) stats.wins += 1
+      else if (result.netCents < 0) stats.losses += 1
+      stats.bestNetCents = Math.max(stats.bestNetCents, result.netCents)
+      stats.worstNetCents = Math.min(stats.worstNetCents, result.netCents)
+      this.pushLog({
+        event: 'spin',
+        pocket: result.pocket,
+        stakeCents: result.totalStakeCents,
+        returnCents: result.totalReturnCents,
+        netCents: result.netCents,
+        bankrollCents: this.bankrollCents,
+        ...(this.wheelBiased ? { biased: true } : {})
+      })
       this.revealPocket = result.pocket
       this.lastRoundResult = result
       this.lastRoundBets = this.bets
       this.bets = []
-      this.phase = 'resolved'
+      this.phase = 'betting'
       this.clampSelectedChip()
       this.saveToLocalStorage()
     },
-    placeBet(descriptor: { type: BetType, numbers: Pocket[] }, stakeCents: number): boolean {
-      if (this.phase === 'resolved') {
-        this.bets = []
-        this.phase = 'betting'
-      }
-      if (this.phase !== 'betting') return false
-      if (stakeCents <= 0 || stakeCents > this.bankrollCents) return false
+    pushBankrollHistory() {
+      this.bankrollHistory.push(this.bankrollCents)
+      this.bankrollHistory = this.bankrollHistory.slice(-BANKROLL_HISTORY_LIMIT)
+    },
+    pushLog(entry: SpinLogEntry) {
+      this.sessionLog.push(entry)
+      this.sessionLog = this.sessionLog.slice(-LOG_LIMIT)
+    },
+    /** Why a bet can't be placed right now, as a message for the player — or null if it can. */
+    checkBet(descriptor: BetDescriptor, stakeCents: number): string | null {
+      if (this.phase !== 'betting') return 'No more bets — the wheel is spinning.'
+      if (!Number.isInteger(stakeCents) || stakeCents <= 0) return 'Out of chips for this round.'
+      const needsDoubleZero = descriptor.type === 'firstFive' || descriptor.numbers.includes('00')
+      if (needsDoubleZero && this.variant !== 'double') return 'That bet is not on this layout.'
+      if (stakeCents > this.bankrollCents) return 'Not enough in your bankroll for that chip.'
+      const { minBetCents, maxBetCents } = this.stake
+      if (stakeCents < minBetCents) return `Table minimum is ${formatCents(minBetCents)}.`
+      const key = betKey(descriptor.type, descriptor.numbers)
+      const existing = this.bets.find(b => betKey(b.type, b.numbers) === key)?.stakeCents ?? 0
+      if (existing + stakeCents > maxBetCents) return `Table maximum is ${formatCents(maxBetCents)} per bet.`
+      return null
+    },
+    placeBet(descriptor: BetDescriptor, stakeCents: number): boolean {
+      if (this.checkBet(descriptor, stakeCents) !== null) return false
       this.lastRoundResult = null
-      const existing = this.bets.find(b => b.type === descriptor.type && sameNumbers(b.numbers, descriptor.numbers))
+      const key = betKey(descriptor.type, descriptor.numbers)
+      const existing = this.bets.find(b => betKey(b.type, b.numbers) === key)
       if (existing) existing.stakeCents += stakeCents
       else this.bets.push({ type: descriptor.type, numbers: [...descriptor.numbers], stakeCents })
       this.bankrollCents -= stakeCents
@@ -195,30 +226,41 @@ export const useRouletteStore = defineStore('roulette', {
       return true
     },
     clearBets() {
+      // Once the pocket is decided the bets are no longer the player's to take back.
+      if (this.phase !== 'betting') return
       for (const b of this.bets) this.bankrollCents += b.stakeCents
       this.bets = []
+      this.clampSelectedChip()
       this.saveToLocalStorage()
     },
+    /** All or nothing: re-place last round's bets, or place none of them. */
     repeatLastBet(): boolean {
-      if (this.lastRoundBets.length === 0) return false
+      if (this.lastRoundBets.length === 0 || this.phase !== 'betting') return false
       const total = this.lastRoundBets.reduce((acc, b) => acc + b.stakeCents, 0)
       if (total > this.bankrollCents) return false
-      for (const b of this.lastRoundBets) this.placeBet({ type: b.type, numbers: b.numbers }, b.stakeCents)
+      const before = { bets: this.bets.map(b => ({ ...b, numbers: [...b.numbers] })), bankroll: this.bankrollCents }
+      for (const b of this.lastRoundBets) {
+        if (!this.placeBet({ type: b.type, numbers: b.numbers }, b.stakeCents)) {
+          this.bets = before.bets
+          this.bankrollCents = before.bankroll
+          this.clampSelectedChip()
+          this.saveToLocalStorage()
+          return false
+        }
+      }
       return true
     },
     setSelectedChip(cents: number) {
-      if (cents > this.bankrollCents) return
+      if (cents > this.bankrollCents || !this.tableChips.includes(cents)) return
       this.selectedChipCents = cents
     },
-    /** Keep the selected chip affordable: if the bankroll has dropped below it,
-     *  fall back to the largest configured chip we can still cover (or 0 if broke). */
+    /** Keep the selected chip playable: one this table accepts and the bankroll
+     *  covers. Falls back to the largest such chip, or 0 if there is none. */
     clampSelectedChip() {
-      if (this.selectedChipCents <= this.bankrollCents) return
-      const affordable = (rouletteConfig.chips as readonly number[]).filter(c => c <= this.bankrollCents)
-      this.selectedChipCents = affordable.length ? Math.max(...affordable) : 0
-    },
-    readyForNextSpin() {
-      this.phase = 'betting'
+      const playable = this.tableChips.filter(c => c <= this.bankrollCents)
+      if (playable.includes(this.selectedChipCents)) return
+      const smaller = playable.filter(c => c <= this.selectedChipCents)
+      this.selectedChipCents = smaller.length ? Math.max(...smaller) : (playable[0] ?? 0)
     },
     /** Show a transient toast message; it auto-dismisses after 3s (latest wins). */
     showFlash(text: string, tone: FlashTone = 'error', durationMs = 3000) {
@@ -236,16 +278,15 @@ export const useRouletteStore = defineStore('roulette', {
       this.saveToLocalStorage()
     },
     /** Re-buy: add chips to the bankroll. The loss still stands in the session net. */
-    rebuy(cents: number) {
+    rebuy(amountCents?: number) {
+      const cents = amountCents ?? this.buyInCents
       if (cents <= 0) return
       this.bankrollCents += cents
-      this.bankrollHistory.push(this.bankrollCents)
-      this.bankrollHistory = this.bankrollHistory.slice(-60)
+      this.pushBankrollHistory()
       // Log the buy-in so the exported CSV's bankroll column reconciles
       // row-to-row instead of jumping unexplained between spins.
-      this.sessionLog.push({ event: 'rebuy', pocket: null, stakeCents: 0, returnCents: cents, netCents: 0, bankrollCents: this.bankrollCents })
-      this.sessionLog = this.sessionLog.slice(-500)
-      if (this.selectedChipCents === 0) this.selectedChipCents = rouletteConfig.chips[0]!
+      this.pushLog({ event: 'rebuy', pocket: null, stakeCents: 0, returnCents: cents, netCents: 0, bankrollCents: this.bankrollCents })
+      this.clampSelectedChip()
       this.saveToLocalStorage()
     }
   }

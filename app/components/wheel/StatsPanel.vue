@@ -80,6 +80,7 @@
 import { computed } from 'vue'
 import { useRouletteStore } from '~/stores/roulette'
 import { formatSignedCents } from '~/utils/format'
+import { sparkPoints, toPolyline, trendingUp } from '~/utils/sparkline'
 
 const store = useRouletteStore()
 const W = 140
@@ -90,22 +91,12 @@ const net = computed(() => store.sessionStats.netCents)
 const wins = computed(() => store.sessionStats.wins)
 const losses = computed(() => store.sessionStats.losses)
 
-const up = computed(() => {
-  const v = store.bankrollHistory
-  return v.length < 2 || v[v.length - 1]! >= v[0]!
-})
+const up = computed(() => trendingUp(store.bankrollHistory))
 
 const spark = computed(() => {
-  const v = store.bankrollHistory
-  if (v.length < 2) return null
-  const min = Math.min(...v)
-  const max = Math.max(...v)
-  const range = max - min || 1
-  const dots = v.map((y, i) => ({
-    x: +((i / (v.length - 1)) * W).toFixed(1),
-    y: +(H - ((y - min) / range) * (H - 4) - 2).toFixed(1)
-  }))
-  const pts = dots.map(d => `${d.x},${d.y}`)
-  return { line: pts.join(' '), area: `0,${H} ${pts.join(' ')} ${W},${H}`, dots }
+  const dots = sparkPoints(store.bankrollHistory, W, H, 2)
+  if (!dots) return null
+  const line = toPolyline(dots)
+  return { line, area: `0,${H} ${line} ${W},${H}`, dots }
 })
 </script>

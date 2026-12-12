@@ -10,8 +10,7 @@ const roundOf = (netCents: number): RoundResult => ({
   perBet: [],
   totalStakeCents: 100,
   totalReturnCents: 100 + netCents,
-  netCents,
-  events: []
+  netCents
 })
 
 describe('store spin actions', () => {
@@ -26,7 +25,7 @@ describe('store spin actions', () => {
     expect(result.pocket === 0 || typeof result.pocket === 'number' || result.pocket === '00').toBe(true)
 
     store.commitSpin(result)
-    expect(store.phase).toBe('resolved')
+    expect(store.phase).toBe('betting')
     expect(store.spinHistory.length).toBe(1)
     expect(store.spinHistory[0]!.pocket).toBe(result.pocket)
     expect(store.sessionStats.spins).toBe(1)

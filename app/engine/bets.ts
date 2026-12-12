@@ -52,8 +52,33 @@ function computeCoverage(bet: Bet): ReadonlySet<Pocket> {
 // time. Returned sets are shared — treat them as immutable.
 const coverageCache = new Map<string, ReadonlySet<Pocket>>()
 
+/**
+ * Canonical identity of a bet position: the type plus its numbers in a stable
+ * order. Two bets with the same key are the same spot on the layout. It is also
+ * the `data-zone` format of the mat (`red:`, `corner:7,8,10,11`).
+ */
+export function betKey(type: BetType, numbers: readonly Pocket[]): string {
+  // 00 sits between 0 and 1, as it does on the layout.
+  const rank = (p: Pocket): number => (p === '00' ? 0.5 : p)
+  const sorted = [...numbers].sort((a, b) => rank(a) - rank(b))
+  return type + ':' + sorted.join(',')
+}
+
+/** Inverse of betKey. Returns null for anything that is not a known bet type. */
+export function parseBetKey(key: string | null | undefined): { type: BetType, numbers: Pocket[] } | null {
+  if (!key) return null
+  const idx = key.indexOf(':')
+  if (idx === -1) return null
+  const type = key.slice(0, idx)
+  if (!(type in PAYOUTS)) return null
+  const rest = key.slice(idx + 1)
+  const numbers: Pocket[] = rest === '' ? [] : rest.split(',').map(s => (s === '00' ? '00' : Number(s)))
+  if (numbers.some(n => n !== '00' && (!Number.isInteger(n) || n < 0 || n > 36))) return null
+  return { type: type as BetType, numbers }
+}
+
 export function coverage(bet: Bet): ReadonlySet<Pocket> {
-  const key = bet.type + ':' + bet.numbers.join(',')
+  const key = betKey(bet.type, bet.numbers)
   let set = coverageCache.get(key)
   if (!set) {
     set = computeCoverage(bet)

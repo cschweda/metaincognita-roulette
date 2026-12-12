@@ -32,13 +32,14 @@ export function measureEdge(
   makeBet: () => Bet,
   rules: Rules,
   spins: number,
-  seed: number
+  seed: number,
+  cond: WheelCondition = {}
 ): number {
   const rng = mulberry32(seed)
   let staked = 0
   let returned = 0
   for (let i = 0; i < spins; i++) {
-    const { pocket } = simulateSpin(rng, variant, {})
+    const { pocket } = simulateSpin(rng, variant, cond)
     const bet = makeBet()
     staked += bet.stakeCents
     returned += settleBet(bet, pocket, rules).returnCents

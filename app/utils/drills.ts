@@ -19,7 +19,6 @@ export interface DrillQuestion {
 // basket only exists there, and the "house always wins" point lands harder at
 // 5.26%. Edge questions name their own wheels explicitly.
 const PAYOUT_VARIANT = 'double'
-const PAYOUT_EDGE_PCT = 5.26 // every standard double-zero bet shares this edge
 
 // Bet types with mutually distinct payouts, so distractors never collide with
 // the correct answer or each other. firstFive(6) is double-zero only.
@@ -67,6 +66,9 @@ function shuffle<T>(rng: Rng, items: readonly T[]): T[] {
   }
   return out
 }
+
+// Every standard double-zero bet shares this edge — taken from the engine.
+const PAYOUT_EDGE_PCT = edgePct(betOf('red'), { variant: PAYOUT_VARIANT, evenMoney: 'none' }).toFixed(2)
 
 function makePayoutQuestion(rng: Rng): DrillQuestion {
   const type = PAYOUT_TYPES[pick(rng, PAYOUT_TYPES.length)]!

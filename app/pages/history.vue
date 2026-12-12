@@ -64,8 +64,14 @@
       >
         No spins yet. Head to the table and give the wheel a turn.
       </p>
+      <p
+        v-else-if="store.sessionStats.spins > store.spinHistory.length"
+        class="text-xs text-neutral-400 mb-2"
+      >
+        Showing the last {{ store.spinHistory.length }} of {{ store.sessionStats.spins }} spins — the CSV has more.
+      </p>
       <ul
-        v-else
+        v-if="store.spinHistory.length > 0"
         class="flex flex-col gap-1"
       >
         <li
@@ -74,10 +80,10 @@
           class="flex items-center justify-between rounded-md bg-neutral-900/50 border border-neutral-800 px-3 py-1.5"
         >
           <div class="flex items-center gap-3">
-            <span class="text-xs text-neutral-400 w-6 tabular-nums">#{{ store.spinHistory.length - i }}</span>
+            <span class="text-xs text-neutral-400 w-10 tabular-nums">#{{ store.sessionStats.spins - i }}</span>
             <span
               class="w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold text-white"
-              :style="{ background: bg(s.pocket) }"
+              :style="{ background: pocketBg(s.pocket) }"
             >{{ s.pocket }}</span>
             <span class="text-xs text-neutral-400 uppercase">{{ colorOf(s.pocket) }}</span>
           </div>
@@ -95,19 +101,17 @@
 import { onMounted } from 'vue'
 import { useRouletteStore } from '~/stores/roulette'
 import { formatCents, formatSignedCents } from '~/utils/format'
-import { colorOf, type Pocket } from '~/engine/wheel'
-import { sessionToCsv } from '~/utils/sessionCsv'
-import { downloadText } from '~/utils/download'
+import { colorOf } from '~/engine/wheel'
+import { pocketBg } from '~/utils/pocketColor'
+import { downloadSessionCsv } from '~/utils/sessionCsv'
 
 const store = useRouletteStore()
-const COLORS: Record<string, string> = { red: 'var(--chip-red)', black: '#262626', green: 'var(--chip-green)' }
-const bg = (p: Pocket) => COLORS[colorOf(p)]!
 
 function handleDownload() {
-  downloadText('roulette-session.csv', sessionToCsv(store.sessionLog))
+  downloadSessionCsv(store.sessionLog)
 }
 
 onMounted(() => {
-  if (store.phase === 'setup' && !store.loadFromLocalStorage()) navigateTo('/')
+  if (store.phase === 'setup') navigateTo('/')
 })
 </script>

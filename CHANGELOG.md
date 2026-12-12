@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Table limits are real.** Each stake tier's minimum and maximum were shown on the setup screen and never enforced. Chips below the table minimum are no longer offered, and the total on any one position is capped at the table maximum — the limit that actually stops a Martingale. Refusals say why.
+- **Spins on the Lab's biased wheel are marked.** The session log and CSV gain a `wheel` column (`true` / `biased`), so rigged-wheel results can't pass as fair ones.
+- **The bottom bar is real links** (`NuxtLink`, with `aria-current`) rather than buttons calling the router — middle-click and open-in-new-tab work.
+- The saved session is restored once at startup by a plugin instead of by each page; the footer version comes from `package.json`.
+- Internal: one `betKey` identifies a layout position everywhere (store, mat, drag-and-drop, coverage cache); the mat's outside bets and the nav are rendered from data; pocket colours, sparkline geometry, seeding and CSV download each have a single home; the unused `resolved` phase, round events, `timings` and two dead formatters are gone. Preset edges and the drills' edge figure are pinned to the engine by test.
+
 - **Back from the table is no longer destructive.** It now simply returns to setup (the session autosaves on every action, and setup offers Resume / Discard); the old "Reset Session?" modal — whose only affirmative action wiped the session — is gone.
 - The Lab's χ² verdict now uses the **Wilson–Hilferty** critical value (matches the 99.9% table within ±0.1) instead of a normal approximation that flagged ~1% of true wheels as biased.
 - `coverage()` memoizes its pocket sets, cutting the betting-system simulator, Lab runs, and the million-spin fairness proof roughly in half (unit suite: ~6.2s → ~3.9s).
@@ -44,6 +50,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The recent-results scoreboard is labeled **"Previous spins"** and no longer repeats the current number (shown big above).
 
 ### Fixed
+
+- **A decided spin can no longer be voided by reloading.** The engine picks the pocket before the wheel moves, but the result was only saved once the ~10 s animation finished — so reloading while the ball headed for a loser threw the spin away and handed the bets back. The pocket is now saved the instant it is decided, and a session restored mid-spin settles that round first. Bets also can't be cleared or added once the pocket is decided.
+- **Stranded cents no longer lock the table.** On La Partage or Surrender a $1 even-money bet returns 50¢ on zero; with 50¢ left you couldn't bet, and the out-of-chips dialog only opened at exactly $0. It now opens whenever nothing is riding and the bankroll is below the smallest chip the table takes.
+- **The buy-in is stored, not inferred.** The re-buy amount and the chip-stack scale were read from the start of a 60-entry bankroll window, so after 60 spins they followed an arbitrary past balance.
+- **The Lab's measured house edge now runs on the wheel you configured.** It always simulated a true wheel, so the histogram showed the bias while the edge figure ignored it. The true-wheel comparison figure comes from the engine rather than a hardcoded 2.70% / 5.26%.
+- **History numbering** counted within the 50-spin window, so every spin after the 50th was "#50"; biggest win and worst loss looked at the same window. Both are now durable session counters.
+- **System simulator charts** were scaled by the live Rounds input, so editing it distorted the chart from the previous run.
+- **The wheel canvas** went blank when its size changed at rest (rotating a phone) and was soft on high-density displays; it now repaints on resize and renders at device pixel ratio. The ball's rattle scales with the wheel.
+- **A saved session with an unknown wheel variant or rule** passed validation and then crashed every page; it is now rejected and discarded.
 
 - **Navigating away mid-spin no longer soft-locks the game.** The wheel now finishes (rather than abandons) an in-flight replay on unmount, so the round always settles: the bankroll commits, a result toast still fires, and returning to the table finds it playable instead of stuck on "Spinning…" until a hard reload.
 - **Losses render with a minus sign.** `formatSignedCents(-500)` produced "$5" — session net and P&L showed losses distinguishable only by red color (a WCAG 1.4.1 use-of-color failure). Losses now read "−$5".

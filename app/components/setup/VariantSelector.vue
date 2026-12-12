@@ -25,7 +25,7 @@
 </template>
 
 <script setup lang="ts">
-import { rouletteConfig } from '../../../roulette.config'
+import { rouletteConfig } from '~~/roulette.config'
 
 defineProps<{ modelValue: string }>()
 defineEmits<{ 'update:modelValue': [string] }>()

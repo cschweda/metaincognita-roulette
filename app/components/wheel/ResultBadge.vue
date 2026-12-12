@@ -6,7 +6,7 @@
     >
       <span
         class="w-14 h-14 rounded-full flex items-center justify-center text-2xl font-bold text-white"
-        :style="{ background: bg(latest) }"
+        :style="{ background: pocketBg(latest) }"
       >{{ latest }}</span>
       <span
         class="font-mono text-lg"
@@ -23,7 +23,7 @@
           v-for="(h, i) in recent"
           :key="i"
           class="w-6 h-6 rounded text-[11px] font-semibold text-white flex items-center justify-center"
-          :style="{ background: bg(h) }"
+          :style="{ background: pocketBg(h) }"
         >{{ h }}</span>
       </div>
     </div>
@@ -33,10 +33,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { colorOf, type Pocket } from '~/engine/wheel'
+import { pocketBg } from '~/utils/pocketColor'
 
 const props = defineProps<{ latest: Pocket | null, history: Pocket[] }>()
-const COLORS: Record<string, string> = { red: 'var(--chip-red)', black: '#262626', green: 'var(--chip-green)' }
-const bg = (p: Pocket) => COLORS[colorOf(p)]!
 
 // The strip is the recent-results scoreboard. When a number is showing big above
 // (history[0] === latest), drop it from the strip so the current result isn't

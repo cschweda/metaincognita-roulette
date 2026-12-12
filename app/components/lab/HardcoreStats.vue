@@ -149,17 +149,9 @@ const realizedEdgeFraction = computed(() =>
   realizedEdge(store.sessionStats.netCents, store.sessionStats.wageredCents)
 )
 
-const biggestWin = computed<number | null>(() => {
-  if (store.spinHistory.length === 0) return null
-  const max = Math.max(...store.spinHistory.map(s => s.netCents))
-  return max > 0 ? max : null
-})
-
-const worstLoss = computed<number | null>(() => {
-  if (store.spinHistory.length === 0) return null
-  const min = Math.min(...store.spinHistory.map(s => s.netCents))
-  return min < 0 ? min : null
-})
+// Durable counters — spinHistory only holds the last 50 spins.
+const biggestWin = computed<number | null>(() => store.sessionStats.bestNetCents > 0 ? store.sessionStats.bestNetCents : null)
+const worstLoss = computed<number | null>(() => store.sessionStats.worstNetCents < 0 ? store.sessionStats.worstNetCents : null)
 
 const topPockets = computed(() => pocketCounts(store.spinHistory).slice(0, 5))
 
