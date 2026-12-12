@@ -17,7 +17,7 @@ A single-player, money-free **roulette simulator that is fun to play and honest 
 ## Features
 
 - **Two regulated wheels.** Single-zero (37 pockets, European, **2.70%** house edge) and double-zero (38 pockets, American, **5.26%**). Pocket orders and colors are pinned cell-for-cell to three jurisdictions.
-- **A real forward-physics wheel as the source of truth.** The ball travels ≥4 revolutions opposite the rotor, leaves the track near a diamond, and is captured at a rotor-relative angle — and *wherever it lands is the result*. Deterministic and seeded, so every spin is reproducible.
+- **A real forward-physics wheel as the source of truth.** Each spin is run forward from the croupier's launch: the ball slows on the rim, drops, may be knocked off a deflector, meets the counter-rotating rotor, and bounces over the frets until a pocket holds it — and *wherever it lands is the result*. The wheel you watch replays that exact trajectory. Deterministic and seeded, so every spin is reproducible.
 - **Proven fair, not assumed.** A 1,000,000-spin **χ² uniformity** suite plus edge-convergence tests pin the empirical house edges to **2.70% / 5.26% / 7.89% / 1.35%**. Fairness is a release gate, the same way a casino inspects a wheel.
 - **The full bet & pay model.** All 14 wagers at regulated odds (35:1 down to 1:1), including the American First Five basket, plus the **La Partage** and **Surrender** even-money edge-reducers.
 - **Framework-free engine.** Pure TypeScript (strict), money in integer cents, one injectable PRNG, 156 unit tests — re-skinnable and verifiable in Node.
@@ -68,12 +68,24 @@ Primary sources are committed to [`docs/`](docs/) and cited inline in the engine
 
 ## Physics & Fairness
 
-The authoritative physics lives in [`app/engine/physics.ts`](app/engine/physics.ts) as deterministic, framework-free TypeScript, so the *engine* — not a renderer — decides the pocket, and the same model runs headless in the proof. Because the ball and rotor each travel many turns, the ball's drop angle and the rotor's angle at capture are independent and ~uniform, so the landing pocket is ~uniform. That claim is not assumed — it is verified in [`app/engine/sim.ts`](app/engine/sim.ts):
+The authoritative physics lives in [`app/engine/physics.ts`](app/engine/physics.ts) as deterministic, framework-free TypeScript, so the *engine* — not a renderer — decides the pocket, and the same model runs headless in the proof. The model runs one spin forward in time:
+
+1. **Launch** — the croupier's choices are drawn: where the ball is released, how hard (1.9–2.5 rev/s), and the rotor's angle and speed.
+2. **Track** — the ball's speed decays exponentially; it makes 7–11 revolutions before it can no longer hold the rim.
+3. **Drop** — it descends toward the ring of eight deflectors. If its path crosses one it is knocked off course; otherwise it spirals on down.
+4. **Landing** — the pocket under the ball when it reaches the rotor is where it first lands.
+5. **Bounce** — each pocket either holds it or throws it on to the next, until one holds.
+
+The kick off a deflector and the bounce over the frets are chaotic on a real wheel and are drawn rather than resolved. Everything else follows from the launch.
+
+On a true wheel the landing pocket is uniform because the rotor's angle at release is independent of everything the ball does. That claim is not assumed — it is verified in [`app/engine/sim.ts`](app/engine/sim.ts):
 
 - **χ² uniformity** over 1,000,000 spins per wheel, comfortably under the critical value (df = 36 / 37).
 - **Edge convergence** to the published theory (2.70% / 5.26% / 7.89% / 1.35%) across multiple seeds.
 
-A future renderer (Phaser or canvas) merely *replays* the engine's computed trajectory; it never re-derives the outcome.
+The canvas wheel *replays* the engine's trajectory frame by frame (`trajectoryAt`); it never steers the ball or re-derives the outcome, and Quick mode is the same spin played fast-forward. Tests pin the replay to rest in the engine's pocket and to move continuously from release to rest.
+
+The Lab's biased wheel is a physical defect in the same model: a run of **worn frets** that swallow the ball instead of throwing it on. Balls pile up at the leading edge of the worn arc and the pockets just past it are starved — which is how real biased wheels behaved. (A tilted wheel is a different flaw: it biases where the ball *drops*, not which pocket it lands in, and is not modelled.)
 
 ## Project status
 

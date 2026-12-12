@@ -1,7 +1,7 @@
 import type { Pocket } from './wheel'
 import { type Rng, mulberry32 } from './prng'
 import { type Bet, type Rules, settleBet } from './bets'
-import { simulateSpin, type WheelCondition } from './physics'
+import { simulateTrajectory, type SpinTrajectory, type WheelCondition } from './physics'
 
 export interface PerBetResult {
   bet: Bet
@@ -15,6 +15,11 @@ export interface RoundResult {
   totalStakeCents: number
   totalReturnCents: number
   netCents: number
+  /**
+   * The motion that produced the pocket, for the table to replay. Absent when a
+   * round is settled from a saved pocket alone (after a reload mid-spin).
+   */
+  spin?: SpinTrajectory
 }
 
 /**
@@ -41,7 +46,7 @@ export class RouletteGame {
   }
 
   playRound(bets: Bet[]): RoundResult {
-    const { pocket } = simulateSpin(this.rng, this.rules.variant, this.cond)
-    return settleRound(bets, pocket, this.rules)
+    const spin = simulateTrajectory(this.rng, this.rules.variant, this.cond)
+    return { ...settleRound(bets, spin.pocket, this.rules), spin }
   }
 }
