@@ -65,6 +65,8 @@
             :variant="store.variant"
             :size="wheelSize"
             :speed="store.spinSpeed"
+            @frame="onFrame"
+            @settled="onSettled"
           />
           <ResultBadge
             :latest="store.revealPocket"
@@ -208,6 +210,7 @@ import BankrollStack from '~/components/wheel/BankrollStack.vue'
 import EvAdvisor from '~/components/wheel/EvAdvisor.vue'
 
 const store = useRouletteStore()
+const { onFrame, onSettled } = useWheelSound()
 const { dragging: dragActive, chipCents: dragChipCents, x: dragX, y: dragY, start: dragStart } = useChipDrag(placeChip)
 const wheelRef = ref<{ play: (spin: SpinTrajectory) => Promise<void> } | null>(null)
 const historyPockets = computed(() => store.spinHistory.map(s => s.pocket))
