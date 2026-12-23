@@ -4,7 +4,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import AppHubLink from '../../app/components/AppHubLink.vue'
 import DefaultLayout from '../../app/layouts/default.vue'
 
-const HUB_URL = 'https://metaincognita.com'
+const HUB_URL = 'https://metaincognita.com/#casino-table-games'
 
 // Tag-agnostic on purpose: the test must be able to catch the link being
 // downgraded to something that is not an anchor.
