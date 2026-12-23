@@ -26,6 +26,8 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  /** Each frame of a spin as it is drawn. */
+  frame: [frame: SpinFrame]
   settled: [pocket: Pocket]
 }>()
 
@@ -327,7 +329,9 @@ function play(spin: SpinTrajectory): Promise<void> {
         finish()
         return
       }
-      drawFrame(trajectoryAt(spin, t))
+      const state = trajectoryAt(spin, t)
+      drawFrame(state)
+      emit('frame', state)
       raf = requestAnimationFrame(frame)
     }
 

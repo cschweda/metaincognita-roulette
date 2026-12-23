@@ -4,6 +4,7 @@ import { version } from '~~/package.json'
 const route = useRoute()
 const router = useRouter()
 const store = useRouletteStore()
+useCasinoSound()
 
 const NAV = [
   { to: '/history', label: 'History', icon: 'i-lucide-scroll-text' },
@@ -56,16 +57,19 @@ const hasActiveSession = computed(() => store.phase !== 'setup')
           <span class="text-amber-400">Roulette</span> Trainer
         </span>
       </div>
-      <div
-        v-if="hasActiveSession && !isWheel"
-        class="flex items-center gap-1"
-      >
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-        <!-- Below 640px the bar has to give something up to seat the hub exit,
-             and the exit never degrades — prominence is the point of it.
-             sr-only, not hidden: the status stays in the a11y tree, and the
-             pulsing dot still carries it visually. -->
-        <span class="text-[10px] text-neutral-400 max-sm:sr-only">Session active</span>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div
+          v-if="hasActiveSession && !isWheel"
+          class="flex items-center gap-1"
+        >
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <!-- Below 640px the bar has to give something up to seat the hub exit,
+               and the exit never degrades — prominence is the point of it.
+               sr-only, not hidden: the status stays in the a11y tree, and the
+               pulsing dot still carries it visually. -->
+          <span class="text-[10px] text-neutral-400 max-sm:sr-only">Session active</span>
+        </div>
+        <SoundSwitches />
       </div>
     </nav>
 
