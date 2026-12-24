@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Game sounds are a little louder than the casino crowd, as they are when you stand at the table. The quieter ones (chips, clicks, buttons) no longer get lost in it.
+
+
 ### Added
 
 - **Sound, with two switches in the top bar of every page, both on to start with.** *Game sound* is the wheel and your chips: the ball runs round and slows, knocks off a deflector, clicks over the frets and drops into its pocket, and then you hear the result. *Casino crowd* is a casino floor around you, on the setup page and at the wheel. Win and lose sounds follow what the whole spin did for you, so a small win beside a bigger loss sounds like a loss. Your choice is remembered.
