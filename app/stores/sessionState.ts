@@ -3,6 +3,7 @@ import type { Variant, Pocket } from '../engine/wheel'
 import { PAYOUTS, type EvenMoneyRule, type Bet, type BetType } from '../engine/bets'
 import { isLegalBet } from '../utils/legalBets'
 import type { WheelCondition } from '../engine/physics'
+import { WEDGES, isWedge } from '../engine/secondWheel'
 
 export const SESSION_VERSION = 1 as const
 
@@ -14,7 +15,12 @@ const NAME_LIMIT = 32
 
 export type SpinSpeed = 'realistic' | 'quick'
 
-export interface SpinRecord { pocket: Pocket, netCents: number }
+export interface SpinRecord {
+  pocket: Pocket
+  netCents: number
+  /** What the second wheel stopped on, when it turned. */
+  multiplier?: number
+}
 export interface SessionStats {
   spins: number
   wageredCents: number
@@ -40,6 +46,8 @@ export interface SpinLogEntry {
   event?: 'spin' | 'rebuy'
   /** True when the Lab's biased wheel was applied at the table for this spin. */
   biased?: boolean
+  /** What the second wheel stopped on, when it turned. */
+  multiplier?: number
 }
 
 export interface RouletteSession {
@@ -60,6 +68,8 @@ export interface RouletteSession {
    * decided, so reloading mid-spin settles it instead of voiding it.
    */
   pendingPocket: Pocket | null
+  /** The second wheel's wedge for that spin, if it is going to turn. Absent from older saves. */
+  pendingWedge?: number | null
   spinHistory: SpinRecord[]
   sessionStats: SessionStats
   bankrollHistory: number[]
@@ -77,7 +87,7 @@ export interface RouletteSession {
 /** Every persisted field except `version` — the single list snapshot and restore share. */
 export const SESSION_FIELDS = [
   'presetId', 'stakeId', 'variant', 'evenMoney', 'playerName', 'buyInCents', 'bankrollCents',
-  'selectedChipCents', 'bets', 'pendingPocket', 'spinHistory', 'sessionStats', 'bankrollHistory',
+  'selectedChipCents', 'bets', 'pendingPocket', 'pendingWedge', 'spinHistory', 'sessionStats', 'bankrollHistory',
   'wheelCondition', 'sessionLog', 'spinSpeed'
 ] as const satisfies readonly Exclude<keyof RouletteSession, 'version'>[]
 
@@ -123,7 +133,8 @@ function cleanLogEntry(v: unknown): SpinLogEntry | null {
     returnCents: e.returnCents,
     netCents: e.netCents,
     bankrollCents: e.bankrollCents,
-    ...(e.biased === true ? { biased: true } : {})
+    ...(e.biased === true ? { biased: true } : {}),
+    ...(isMultiplier(e.multiplier) ? { multiplier: e.multiplier } : {})
   }
 }
 
@@ -163,6 +174,8 @@ function cleanWheelCondition(v: unknown): WheelCondition {
   if (isNum(c.biasWidth)) out.biasWidth = Math.min(38, Math.max(0, Math.floor(c.biasWidth)))
   return out
 }
+
+const isMultiplier = (v: unknown): v is number => typeof v === 'number' && WEDGES.includes(v)
 
 const BET_TYPES: ReadonlySet<string> = new Set(Object.keys(PAYOUTS))
 
@@ -244,6 +257,10 @@ export function parseSession(raw: string, rawLog?: string | null): RouletteSessi
   session.spinHistory = session.spinHistory.slice(0, HISTORY_LIMIT)
   if (session.spinSpeed !== 'quick') session.spinSpeed = 'realistic'
   if (!isPocketValue(session.pendingPocket)) session.pendingPocket = null
+  if (!isWedge(session.pendingWedge)) delete session.pendingWedge
+  for (const s of session.spinHistory) {
+    if (!isMultiplier(s.multiplier)) delete s.multiplier
+  }
 
   // Back-compat: the buy-in used to be read off the start of bankrollHistory,
   // which is only right until that window truncates.

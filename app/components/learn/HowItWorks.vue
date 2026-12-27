@@ -118,7 +118,7 @@
           to="/analysis"
           class="text-amber-400 hover:text-amber-300 underline underline-offset-2 transition-colors"
         >
-          Analysis page</NuxtLink>.
+          Analysis page</NuxtLink>. (The Second Wheel table pays differently; it has its own section below.)
       </p>
     </div>
   </section>

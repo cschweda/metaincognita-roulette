@@ -82,6 +82,15 @@ export function useWheelSound() {
     reset()
   }
 
+  /** A wedge of the second wheel goes past its pointer. Too fast to hear singly at first. */
+  let lastTick = 0
+  function onTick() {
+    const now = performance.now()
+    if (gone || now - lastTick < 70) return
+    lastTick = now
+    play('click')
+  }
+
   // ── Chips and results ──
   watch(() => ({
     playing: store.phase !== 'setup',
@@ -121,5 +130,5 @@ export function useWheelSound() {
     reset()
   })
 
-  return { onFrame, onSettled }
+  return { onFrame, onSettled, onTick }
 }

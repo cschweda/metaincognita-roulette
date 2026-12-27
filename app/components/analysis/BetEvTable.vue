@@ -15,27 +15,37 @@
       <div
         class="inline-flex rounded-md border border-neutral-700 overflow-hidden text-xs"
         role="group"
-        aria-label="Wheel variant"
+        aria-label="Table"
       >
         <button
           class="px-3 py-1.5 font-medium transition-colors cursor-pointer"
-          :class="variant === 'single'
+          :class="table === 'single'
             ? 'bg-amber-600 text-neutral-950'
             : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'"
-          :aria-pressed="variant === 'single'"
-          @click="variant = 'single'"
+          :aria-pressed="table === 'single'"
+          @click="table = 'single'"
         >
           Single-zero
         </button>
         <button
           class="px-3 py-1.5 font-medium transition-colors cursor-pointer"
-          :class="variant === 'double'
+          :class="table === 'double'
             ? 'bg-amber-600 text-neutral-950'
             : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'"
-          :aria-pressed="variant === 'double'"
-          @click="variant = 'double'"
+          :aria-pressed="table === 'double'"
+          @click="table = 'double'"
         >
           Double-zero
+        </button>
+        <button
+          class="px-3 py-1.5 font-medium transition-colors cursor-pointer"
+          :class="table === 'second'
+            ? 'bg-amber-600 text-neutral-950'
+            : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'"
+          :aria-pressed="table === 'second'"
+          @click="table = 'second'"
+        >
+          Second Wheel
         </button>
       </div>
     </div>
@@ -72,7 +82,9 @@
               {{ row.label }}
             </td>
             <td class="py-2.5 px-3 text-right font-mono text-neutral-300">
-              {{ row.pays }}:1
+              {{ row.pays }}:1<template v-if="row.bonus">
+                × wheel
+              </template>
             </td>
             <td class="py-2.5 px-3 text-right font-mono text-neutral-300">
               {{ row.covered }}
@@ -91,7 +103,18 @@
       </table>
     </div>
 
-    <p class="text-[11px] text-neutral-400 leading-snug">
+    <p
+      v-if="table === 'second'"
+      class="text-[11px] text-neutral-400 leading-snug"
+    >
+      Single numbers and splits pay less than usual, and the second wheel gives it back: its 24 wedges average
+      {{ averageMultiplier }}. For a single number that comes out exactly level with an ordinary table.
+      <span class="text-neutral-200">For a split it falls short</span>, so the same two numbers are cheaper as two single bets.
+    </p>
+    <p
+      v-else
+      class="text-[11px] text-neutral-400 leading-snug"
+    >
       Look down the edge column: <span class="text-neutral-200">every bet carries the same house edge</span> —
       {{ baselineEdge.toFixed(2) }}% on this wheel. Spreading chips across more numbers lowers the payout in
       exact lockstep, so the house keeps the same cut no matter what you back.
@@ -107,10 +130,14 @@
 import { ref, computed } from 'vue'
 import type { Variant } from '~/engine/wheel'
 import { pocketCount } from '~/engine/wheel'
-import { type Bet, type BetType, PAYOUTS, COLUMNS, DOZENS, coverage } from '~/engine/bets'
+import { type Bet, type BetType, type Rules, payoutFor, COLUMNS, DOZENS, coverage } from '~/engine/bets'
 import { edgePct } from '~/engine/ev'
+import { WEDGES, carriesBonus } from '~/engine/secondWheel'
 
-const variant = ref<Variant>('single')
+const table = ref<Variant | 'second'>('single')
+const variant = computed<Variant>(() => (table.value === 'double' ? 'double' : 'single'))
+const rules = computed<Rules>(() => ({ variant: variant.value, evenMoney: 'none', secondWheel: table.value === 'second' }))
+const averageMultiplier = `×${(WEDGES.reduce((a, b) => a + b, 0) / WEDGES.length).toFixed(2)}`
 
 const BASE_STAKE = 100
 
@@ -137,21 +164,22 @@ const rows = computed(() => {
   return defs.map((def) => {
     const bet: Bet = { type: def.id, numbers: def.numbers, stakeCents: BASE_STAKE }
     const covered = coverage(bet).size
-    const edge = edgePct(bet, { variant: variant.value, evenMoney: 'none' })
+    const edge = edgePct(bet, rules.value)
     return {
       id: def.id,
       label: def.label,
-      pays: PAYOUTS[def.id],
+      pays: payoutFor(def.id, rules.value),
+      bonus: carriesBonus(def.id, rules.value),
       covered,
       winChance: (covered / pockets) * 100,
       edge,
-      outlier: def.id === 'firstFive'
+      outlier: def.id === 'firstFive' || (table.value === 'second' && def.id === 'split')
     }
   })
 })
 
 // The shared baseline edge — straight-up edge equals the standard house edge for the variant.
 const baselineEdge = computed(() =>
-  edgePct({ type: 'straight', numbers: [7], stakeCents: BASE_STAKE }, { variant: variant.value, evenMoney: 'none' })
+  edgePct({ type: 'straight', numbers: [7], stakeCents: BASE_STAKE }, rules.value)
 )
 </script>

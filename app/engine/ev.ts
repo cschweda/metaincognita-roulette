@@ -1,20 +1,23 @@
 // app/engine/ev.ts
 import { WHEEL_ORDER } from './wheel'
 import { settleBet, type Bet, type Rules } from './bets'
+import { WEDGES, carriesBonus } from './secondWheel'
 
 /**
  * Exact expected net result of a bet in cents (negative = house edge).
  * Computed by averaging the net outcome over every pocket in the wheel —
  * valid because the wheel is uniform. All rule logic (La Partage, Surrender,
- * First Five, etc.) is delegated to settleBet with no duplication.
+ * First Five, etc.) is delegated to settleBet with no duplication. At a Second
+ * Wheel table, bets that carry the bonus are averaged over every wedge as well.
  */
 export function exactEvCents(bet: Bet, rules: Rules): number {
   const order = WHEEL_ORDER[rules.variant]
   let grossReturn = 0
+  const multipliers = carriesBonus(bet.type, rules) ? WEDGES : [1]
   for (const pocket of order) {
-    grossReturn += settleBet(bet, pocket, rules).returnCents
+    for (const m of multipliers) grossReturn += settleBet(bet, pocket, rules, m).returnCents
   }
-  return grossReturn / order.length - bet.stakeCents
+  return grossReturn / (order.length * multipliers.length) - bet.stakeCents
 }
 
 /**

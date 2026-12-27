@@ -69,7 +69,7 @@
     </svg>
     <div
       v-else
-      class="text-[11px] text-neutral-500 shrink-0 w-[140px] text-center"
+      class="text-[11px] text-neutral-400 shrink-0 w-[140px] text-center"
     >
       spin to chart your bankroll
     </div>
