@@ -2,6 +2,7 @@ import { type Variant, pocketCount } from './wheel'
 import { rngFrom, type Seed128 } from './prng'
 import { simulateSpin, type WheelCondition } from './physics'
 import { type Bet, type Rules, settleBet } from './bets'
+import { drawWedge, multiplierOf } from './secondWheel'
 
 // Tally landing-index frequencies over N seeded spins from one continuous stream.
 export function runFrequencies(
@@ -42,7 +43,7 @@ export function measureEdge(
     const { pocket } = simulateSpin(rng, variant, cond)
     const bet = makeBet()
     staked += bet.stakeCents
-    returned += settleBet(bet, pocket, rules).returnCents
+    returned += settleBet(bet, pocket, rules, rules.secondWheel ? multiplierOf(drawWedge(rng)) : 1).returnCents
   }
   return (staked - returned) / staked
 }

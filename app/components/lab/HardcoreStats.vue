@@ -57,14 +57,16 @@
         </span>
         <span>
           <span class="text-[10px] uppercase tracking-widest text-neutral-400 mr-1.5">model</span>
-          <span class="font-semibold text-neutral-300">{{ formatPercent(store.preset.edgePct / 100) }}</span>
+          <span class="font-semibold text-neutral-300">{{ edgeText(store.preset) }}</span>
         </span>
       </div>
       <p
         v-if="store.sessionStats.spins > 0"
         class="text-[11px] text-neutral-400 leading-snug"
       >
-        You're running at <span class="text-neutral-200">{{ formatPercent(Math.abs(realizedEdgeFraction)) }}</span> vs the model's <span class="text-neutral-200">{{ formatPercent(store.preset.edgePct / 100) }}</span> — the gap is variance, and it shrinks with volume.
+        You're running at <span class="text-neutral-200">{{ formatPercent(Math.abs(realizedEdgeFraction)) }}</span> vs the model's <span class="text-neutral-200">{{ edgeText(store.preset) }}</span><template v-if="store.secondWheel">
+          (splits cost the most, everything else the least)
+        </template> — the gap is variance, and it shrinks with volume.
       </p>
       <p
         v-else
@@ -138,6 +140,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { edgeText } from '~~/roulette.config'
 import { useRouletteStore } from '~/stores/roulette'
 import { colorOf, type Pocket } from '~/engine/wheel'
 import { formatCents, formatSignedCents, formatPercent } from '~/utils/format'

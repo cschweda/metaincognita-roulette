@@ -6,7 +6,7 @@
           Drills
         </h1>
         <p class="text-xs text-neutral-400 mt-1">
-          Quick practice — learn what every bet pays and why the house always wins.
+          Quick practice — learn what every bet pays and why the house always wins. Questions are about ordinary tables, not the Second Wheel.
         </p>
       </div>
     </header>

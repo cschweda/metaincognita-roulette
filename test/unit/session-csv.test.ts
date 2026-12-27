@@ -14,7 +14,7 @@ describe('sessionToCsv', () => {
   it('produces the correct header row (with the event column)', () => {
     const csv = sessionToCsv([sampleEntry])
     const firstLine = csv.split('\n')[0]
-    expect(firstLine).toBe('spin,event,number,color,staked_cents,returned_cents,net_cents,bankroll_cents,wheel')
+    expect(firstLine).toBe('spin,event,number,color,staked_cents,returned_cents,net_cents,bankroll_cents,wheel,second_wheel')
   })
 
   it('row count equals the log length', () => {

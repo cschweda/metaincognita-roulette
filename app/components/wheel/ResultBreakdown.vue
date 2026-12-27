@@ -42,6 +42,7 @@
 import { computed } from 'vue'
 import { useRouletteStore } from '~/stores/roulette'
 import { colorOf } from '~/engine/wheel'
+import { carriesBonus, multiplierOf } from '~/engine/secondWheel'
 import { betLabel } from '~/utils/betLabel'
 import { pocketBg } from '~/utils/pocketColor'
 import { formatSignedCents } from '~/utils/format'
@@ -51,7 +52,10 @@ const store = useRouletteStore()
 const result = computed(() => store.lastRoundResult)
 
 function outcomeText(p: PerBetResult): string {
-  if (p.won) return formatSignedCents(p.returnCents - p.bet.stakeCents)
+  if (p.won) {
+    const turned = result.value!.wedge !== null && carriesBonus(p.bet.type, store.rules)
+    return (turned ? `×${multiplierOf(result.value!.wedge)}  ` : '') + formatSignedCents(p.returnCents - p.bet.stakeCents)
+  }
   if (p.returnCents > 0) return '½ back'
   return formatSignedCents(-p.bet.stakeCents)
 }

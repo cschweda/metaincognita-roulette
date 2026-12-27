@@ -86,6 +86,11 @@
               :style="{ background: pocketBg(s.pocket) }"
             >{{ s.pocket }}</span>
             <span class="text-xs text-neutral-400 uppercase">{{ colorOf(s.pocket) }}</span>
+            <span
+              v-if="s.multiplier"
+              class="font-mono text-xs text-amber-300"
+              title="Where the second wheel stopped"
+            >×{{ s.multiplier }}</span>
           </div>
           <span
             class="font-mono text-sm"

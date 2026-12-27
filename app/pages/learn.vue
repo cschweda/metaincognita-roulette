@@ -13,6 +13,7 @@
     <div class="p-4 flex flex-col gap-6 max-w-3xl mx-auto w-full">
       <LearnHowItWorks />
       <LearnStrategy />
+      <LearnSecondWheel />
       <LearnHistory />
     </div>
   </div>

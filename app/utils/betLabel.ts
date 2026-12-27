@@ -1,4 +1,5 @@
-import { PAYOUTS, coverage, type Bet } from '../engine/bets'
+import { payoutFor, coverage, type Bet, type Rules } from '../engine/bets'
+import { WEDGES, carriesBonus } from '../engine/secondWheel'
 import { pocketCount, type Variant } from '../engine/wheel'
 import { formatCents } from './format'
 
@@ -30,10 +31,14 @@ export function betLabel(bet: Bet): string {
  * "Black — pays 1:1, wins $5 if it hits (18 of 38)" or
  * "Straight 7 — pays 35:1, wins $175 if it hits (1 of 38)".
  */
-export function betMeaning(bet: Bet, variant: Variant): string {
-  const payout = PAYOUTS[bet.type]
+export function betMeaning(bet: Bet, variant: Variant, rules: Rules = { variant, evenMoney: 'none' }): string {
+  const payout = payoutFor(bet.type, rules)
   const wins = formatCents(bet.stakeCents * payout)
   const hits = coverage(bet).size
   const total = pocketCount(variant)
+  if (carriesBonus(bet.type, rules)) {
+    const most = formatCents(bet.stakeCents * payout * Math.max(...WEDGES))
+    return `${betLabel(bet)} — pays ${payout}:1 times the second wheel, wins ${wins} to ${most} if it hits (${hits} of ${total})`
+  }
   return `${betLabel(bet)} — pays ${payout}:1, wins ${wins} if it hits (${hits} of ${total})`
 }

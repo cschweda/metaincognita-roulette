@@ -167,7 +167,7 @@ describe('the spin log is rebuilt from known fields before it is used or exporte
     const csv = sessionToCsv(parseSession(blob({}), JSON.stringify([...hostile, row(), row({ biased: true })]))!.sessionLog)
     expect(s.sessionLog).toEqual([])
     for (const line of csv.trim().split('\n').slice(1)) {
-      expect(line).toMatch(/^\d+,(spin|rebuy),(\d{1,2})?,(red|black|green)?,\d+,\d+,-?\d+,\d+,(true|biased)?$/)
+      expect(line).toMatch(/^\d+,(spin|rebuy),(\d{1,2})?,(red|black|green)?,\d+,\d+,-?\d+,\d+,(true|biased)?,(x[1-8])?$/)
     }
     expect(csv).not.toMatch(/[=@"]|evil/)
   })
