@@ -1,10 +1,11 @@
 import { defineStore } from 'pinia'
 import { markRaw } from 'vue'
-import { rouletteConfig, type StakeTier } from '../../roulette.config'
+import { rouletteConfig, type RulePreset, type StakeTier } from '../../roulette.config'
 import type { Variant, Pocket } from '../engine/wheel'
 import { betKey, type BetType, type EvenMoneyRule, type Bet, type Rules } from '../engine/bets'
 import { RouletteGame, settleRound, type RoundResult } from '../engine/round'
 import type { WheelCondition } from '../engine/physics'
+import { multiplierOf } from '../engine/secondWheel'
 import { cryptoSeed128 } from '../utils/seed'
 import { isLegalBet } from '../utils/legalBets'
 import { formatCents } from '../utils/format'
@@ -49,6 +50,7 @@ export const useRouletteStore = defineStore('roulette', {
     selectedChipCents: rouletteConfig.chips[0] as number,
     bets: [] as Bet[],
     pendingPocket: null as Pocket | null,
+    pendingWedge: null as number | null,
     spinHistory: [] as SpinRecord[],
     sessionStats: emptyStats(),
     bankrollHistory: [] as number[],
@@ -74,7 +76,13 @@ export const useRouletteStore = defineStore('roulette', {
     preset: s => rouletteConfig.presets.find(p => p.id === s.presetId) ?? rouletteConfig.presets[0]!,
     stake: (s): StakeTier => rouletteConfig.stakes.find(t => t.id === s.stakeId) ?? rouletteConfig.stakes[0]!,
     totalStakedCents: s => s.bets.reduce((acc, b) => acc + b.stakeCents, 0),
-    rules: (s): Rules => ({ variant: s.variant, evenMoney: s.evenMoney }),
+    /** The second wheel belongs to its preset, on the single-zero wheel it is priced for. */
+    secondWheel(): boolean {
+      return (this.preset as RulePreset).secondWheel === true && this.variant === 'single' && this.evenMoney === 'none'
+    },
+    rules(): Rules {
+      return { variant: this.variant, evenMoney: this.evenMoney, ...(this.secondWheel ? { secondWheel: true } : {}) }
+    },
     wheelBiased: s => (s.wheelCondition.biasStrength ?? 0) > 0,
     /** Chips this table accepts: nothing below the table minimum. */
     tableChips(): number[] {
@@ -168,12 +176,13 @@ export const useRouletteStore = defineStore('roulette', {
       this.unsavedLogRows = this.logDirty ? session.sessionLog.length : 0
       this.sessionSaved = true
       this.$patch(Object.fromEntries(SESSION_FIELDS.map(k => [k, session[k]])))
+      this.pendingWedge = session.pendingWedge ?? null // absent from older saves
       this.newGame()
       this.phase = 'betting'
       // The page was closed or reloaded while the wheel was still turning. The
       // pocket was already decided, so the round stands: settle it now.
       if (this.pendingPocket !== null) {
-        this.commitSpin(settleRound(this.bets, this.pendingPocket, this.rules))
+        this.commitSpin(settleRound(this.bets, this.pendingPocket, this.rules, this.pendingWedge))
       }
       this.clampSelectedChip()
       return true
@@ -202,14 +211,17 @@ export const useRouletteStore = defineStore('roulette', {
       this.revealPocket = null
       const result = this.game.playRound(this.bets)
       this.pendingPocket = result.pocket
+      this.pendingWedge = result.wedge
       this.saveToLocalStorage()
       return result
     },
     commitSpin(result: RoundResult) {
       this.pendingPocket = null
+      this.pendingWedge = null
+      const turned = result.wedge === null ? {} : { multiplier: multiplierOf(result.wedge) }
       this.bankrollCents += result.totalReturnCents
       this.pushBankrollHistory()
-      this.spinHistory.unshift({ pocket: result.pocket, netCents: result.netCents })
+      this.spinHistory.unshift({ pocket: result.pocket, netCents: result.netCents, ...turned })
       this.spinHistory = this.spinHistory.slice(0, HISTORY_LIMIT)
       const stats = this.sessionStats
       stats.spins += 1
@@ -226,7 +238,8 @@ export const useRouletteStore = defineStore('roulette', {
         returnCents: result.totalReturnCents,
         netCents: result.netCents,
         bankrollCents: this.bankrollCents,
-        ...(this.wheelBiased ? { biased: true } : {})
+        ...(this.wheelBiased ? { biased: true } : {}),
+        ...turned
       })
       this.revealPocket = result.pocket
       this.lastRoundResult = result

@@ -1,5 +1,6 @@
 import { type Pocket, type Variant, REDS } from './wheel'
 import { winningsCents } from './money'
+import { BONUS_PAYOUTS, carriesBonus } from './secondWheel'
 
 export type BetType
   = | 'straight' | 'split' | 'street' | 'corner' | 'firstFive' | 'sixline'
@@ -12,7 +13,17 @@ export const PAYOUTS: Record<BetType, number> = {
 }
 
 export type EvenMoneyRule = 'none' | 'la_partage' | 'surrender' // En Prison: later plan (stateful)
-export interface Rules { variant: Variant, evenMoney: EvenMoneyRule }
+export interface Rules {
+  variant: Variant
+  evenMoney: EvenMoneyRule
+  /** Single numbers and splits pay less, then the second wheel multiplies the win. */
+  secondWheel?: boolean
+}
+
+/** The "X" in the X to 1 a bet pays at this table, before any second wheel. */
+export function payoutFor(type: BetType, rules: Rules): number {
+  return carriesBonus(type, rules) ? BONUS_PAYOUTS[type]! : PAYOUTS[type]
+}
 
 // Inside bets and column/dozen carry their explicit pockets in `numbers`.
 // Outside even-money/range bets derive coverage from the type.
@@ -108,9 +119,11 @@ export function covers(bet: Bet, result: Pocket): boolean {
   return coverage(bet).has(result)
 }
 
-export function settleBet(bet: Bet, result: Pocket, rules: Rules): Settlement {
+/** `multiplier` is the second wheel's, and counts only for bets that carry it. */
+export function settleBet(bet: Bet, result: Pocket, rules: Rules, multiplier = 1): Settlement {
   if (covers(bet, result)) {
-    return { won: true, returnCents: bet.stakeCents + winningsCents(bet.stakeCents, PAYOUTS[bet.type]) }
+    const pays = payoutFor(bet.type, rules) * (carriesBonus(bet.type, rules) ? multiplier : 1)
+    return { won: true, returnCents: bet.stakeCents + winningsCents(bet.stakeCents, pays) }
   }
   const isZero = result === 0 || result === '00'
   const halfBack = rules.evenMoney === 'la_partage' || rules.evenMoney === 'surrender'

@@ -36,7 +36,10 @@
           />
           <span class="hidden sm:inline">Biased wheel</span>
         </span>
-        <span class="text-xs text-neutral-400 truncate min-w-0"><span class="hidden sm:inline">{{ store.preset.label }} · </span><span class="font-mono text-primary-400">{{ store.preset.edgePct.toFixed(2) }}%</span></span>
+        <span class="text-xs text-neutral-400 truncate min-w-0"><span class="hidden sm:inline">{{ store.preset.label }} · </span><span
+          class="font-mono text-primary-400"
+          :class="{ 'max-[359px]:hidden': store.secondWheel }"
+        >{{ edgeText(store.preset) }}</span></span>
         <button
           type="button"
           class="speed-toggle shrink-0"
@@ -68,6 +71,26 @@
             @frame="onFrame"
             @settled="onSettled"
           />
+          <div
+            v-if="store.secondWheel"
+            class="flex items-center gap-4"
+          >
+            <SecondWheel
+              ref="secondRef"
+              :size="150"
+              :speed="store.spinSpeed"
+              :resting="store.lastRoundResult?.wedge ?? null"
+              @tick="onTick"
+            />
+            <p
+              class="w-[150px] text-[13px] leading-snug"
+              :style="{ color: 'var(--cream)' }"
+              role="status"
+              data-test="second-status"
+            >
+              {{ secondStatus }}
+            </p>
+          </div>
           <ResultBadge
             :latest="store.revealPocket"
             :history="historyPockets"
@@ -196,6 +219,9 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouletteStore, type BetDescriptor } from '~/stores/roulette'
 import { useFitScale } from '~/composables/useFitScale'
 import { formatCents } from '~/utils/format'
+import { edgeText } from '~~/roulette.config'
+import { BONUS_PAYOUTS, WEDGES, multiplierOf } from '~/engine/secondWheel'
+import SecondWheel from '~/components/wheel/SecondWheel.vue'
 import { downloadSessionCsv } from '~/utils/sessionCsv'
 import { betLabel } from '~/utils/betLabel'
 import type { SpinTrajectory } from '~/engine/physics'
@@ -210,9 +236,17 @@ import BankrollStack from '~/components/wheel/BankrollStack.vue'
 import EvAdvisor from '~/components/wheel/EvAdvisor.vue'
 
 const store = useRouletteStore()
-const { onFrame, onSettled } = useWheelSound()
+const { onFrame, onSettled, onTick } = useWheelSound()
 const { dragging: dragActive, chipCents: dragChipCents, x: dragX, y: dragY, start: dragStart } = useChipDrag(placeChip)
 const wheelRef = ref<{ play: (spin: SpinTrajectory) => Promise<void> } | null>(null)
+const secondRef = ref<{ play: (wedge: number) => Promise<void>, clear: () => void } | null>(null)
+const secondTurning = ref<number | '00' | null>(null)
+const secondStatus = computed(() => {
+  if (secondTurning.value !== null) return `${secondTurning.value} wins. The second wheel decides how much.`
+  const last = store.lastRoundResult
+  if (last && last.wedge !== null) return `${last.pocket} won, and the second wheel stopped on ×${multiplierOf(last.wedge)}.`
+  return `Single numbers pay ${BONUS_PAYOUTS.straight}:1 and splits ${BONUS_PAYOUTS.split}:1. If one wins, this wheel multiplies it by 1 to ${Math.max(...WEDGES)}.`
+})
 const historyPockets = computed(() => store.spinHistory.map(s => s.pocket))
 const lastNet = ref<number | null>(null)
 
@@ -223,7 +257,7 @@ const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 12
 function onViewportResize(): void {
   viewportWidth.value = window.innerWidth
 }
-const wheelSize = computed(() => Math.round(Math.max(300, Math.min(380, viewportWidth.value - 48))))
+const wheelSize = computed(() => Math.round(Math.max(store.secondWheel ? 270 : 300, Math.min(store.secondWheel ? 320 : 380, viewportWidth.value - 48))))
 
 // Scale-to-fit for the betting mat: the mat has a fixed pixel geometry (its
 // inside-bet hotspots are computed from constant cell sizes), so instead of
@@ -287,6 +321,7 @@ function placeChip(descriptor: BetDescriptor, cents: number) {
     return
   }
   lastNet.value = null
+  secondRef.value?.clear()
   store.placeBet(descriptor, cents)
   store.showFlash('Placed ' + formatCents(cents) + ' on ' + betLabel({ ...descriptor, stakeCents: cents }), 'info')
 }
@@ -298,6 +333,7 @@ function onPlace(descriptor: BetDescriptor) {
 function onRepeat() {
   if (store.repeatLastBet()) {
     lastNet.value = null
+    secondRef.value?.clear()
     store.showFlash('Repeated your last bet', 'info')
   } else {
     store.showFlash('Can\'t repeat that bet — check your bankroll and the table maximum.')
@@ -326,11 +362,16 @@ async function spin() {
   // The round is decided and saved here; the wheel only replays it.
   const result = store.computeSpin()
   if (result.spin) await wheelRef.value.play(result.spin)
+  if (result.wedge !== null && secondRef.value) {
+    secondTurning.value = result.pocket
+    await secondRef.value.play(result.wedge)
+    secondTurning.value = null
+  }
   store.commitSpin(result)
   const net = result.netCents
   lastNet.value = net
   if (net > 0) {
-    store.showFlash('Won ' + formatCents(net), 'win', 3500)
+    store.showFlash('Won ' + formatCents(net) + (result.wedge === null ? '' : ` with ×${multiplierOf(result.wedge)}`), 'win', 3500)
   } else if (net < 0) {
     store.showFlash('Lost ' + formatCents(-net), 'loss', 3500)
   } else {

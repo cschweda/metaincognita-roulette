@@ -227,6 +227,10 @@
       </div>
     </div>
 
+    <p class="text-[11px] text-neutral-400">
+      Systems here bet even money, which the Second Wheel leaves alone. For that table, choose single-zero with no zero rule.
+    </p>
+
     <!-- Run button -->
     <div class="flex items-center gap-3">
       <button

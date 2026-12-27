@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rouletteConfig } from '../../roulette.config'
+import { rouletteConfig, edgeText, type RulePreset } from '../../roulette.config'
 import { PAYOUTS } from '../../app/engine/bets'
 import { edgePct } from '../../app/engine/ev'
 
@@ -19,6 +19,16 @@ describe('roulette.config', () => {
       const exact = edgePct({ type: 'red', numbers: [], stakeCents: 100 }, { variant: p.variant, evenMoney: p.evenMoney })
       expect(p.edgePct).toBe(Number(exact.toFixed(2)))
     }
+  })
+  it('the Second Wheel preset shows its cheapest and dearest bet', () => {
+    const p: RulePreset = rouletteConfig.presets.find(p => p.id === 'second-wheel')!
+    const rules = { variant: p.variant, evenMoney: p.evenMoney, secondWheel: p.secondWheel }
+    const all = [[7], [7, 8], [7, 8, 9], [7, 8, 10, 11], [7, 8, 9, 10, 11, 12]].map((numbers, i) =>
+      edgePct({ type: (['straight', 'split', 'street', 'corner', 'sixline'] as const)[i]!, numbers, stakeCents: 100 }, rules))
+    expect(Number(Math.min(...all).toFixed(2))).toBe(p.edgePct)
+    expect(Number(Math.max(...all).toFixed(2))).toBe(p.edgeMaxPct)
+    expect(edgeText(p)).toBe('2.70–4.50%')
+    expect(edgeText(rouletteConfig.presets[0])).toBe('2.70%')
   })
   it('every stake tier can be played with the configured chips', () => {
     for (const s of rouletteConfig.stakes) {

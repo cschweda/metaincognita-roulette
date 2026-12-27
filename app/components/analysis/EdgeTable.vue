@@ -38,7 +38,7 @@
               {{ row.pockets }}
             </td>
             <td class="py-2.5 pl-3 text-right font-mono font-semibold text-rose-300">
-              {{ row.edge.toFixed(2) }}%
+              {{ row.edge }}
             </td>
           </tr>
         </tbody>
@@ -48,18 +48,19 @@
     <p class="text-[11px] text-neutral-400 leading-snug">
       The takeaway: that single green zero — or the double green on the American wheel — <span class="text-neutral-200">is</span> the edge.
       Remove it and the game would be break-even. Every rule above is just a different way of pricing those green pockets.
+      The Second Wheel is priced bet by bet: 4.50% on splits, 2.70% on the rest.
     </p>
   </section>
 </template>
 
 <script setup lang="ts">
-import { rouletteConfig } from '~~/roulette.config'
+import { rouletteConfig, edgeText } from '~~/roulette.config'
 import { pocketCount } from '~/engine/wheel'
 
 const rows = rouletteConfig.presets.map(preset => ({
   id: preset.id,
   label: preset.label,
   pockets: pocketCount(preset.variant),
-  edge: preset.edgePct
+  edge: edgeText(preset)
 }))
 </script>
